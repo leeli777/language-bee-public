@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"/><title>Language Bee · 隔离观看验证</title>
+<style>
+* { box-sizing: border-box; } body { margin: 0; background: #e9eef4; color: #1d2d43; font: 15px/1.6 system-ui; }
+ytd-masthead { display: flex; position: sticky; top: 0; height: 56px; background: white; align-items: center; padding: 0 24px; justify-content: space-between; z-index: 10; }
+.fixture-tools { display: flex; gap: 12px; flex-wrap: wrap; padding: 16px 24px; } button, select { font: inherit; cursor: pointer; }
+.html5-video-player { position: relative; width: min(64vw, 1000px); aspect-ratio: 16 / 9; margin: 0 24px; color: white; background: linear-gradient(135deg, #122b40, #336c76); overflow: hidden; }
+.html5-video-player.theater { width: calc(100% - 48px); }
+.html5-video-player:fullscreen { width: 100vw; height: 100vh; margin: 0; }
+video { width: 100%; height: 100%; } .fixture-scene { position: absolute; top: 24%; left: 12%; pointer-events: none; font-size: clamp(18px, 3vw, 38px); }
+.fixture-scene small { display: block; font-size: 14px; opacity: .8; }
+.ytp-chrome-bottom { position: absolute; bottom: 0; left: 0; right: 0; height: 56px; background: #0009; }
+.ytp-left-controls { height: 100%; display: flex; align-items: center; gap: 12px; padding: 0 12px; }
+.ytp-left-controls button { color: white; background: transparent; border: 1px solid #ffffff50; padding: 4px 12px; }
+.fixture-copy { padding: 24px; max-width: 900px; min-height: 1400px; }
+@media(max-width:700px) { .html5-video-player { width: calc(100% - 24px); margin: 0 12px; } }
+</style></head><body>
+<ytd-masthead><strong>Language Bee · 隔离观看验证</strong><button>示例头像</button></ytd-masthead>
+<div class="fixture-tools"><button id="theater">切换影院布局</button><button id="fullscreen">全屏</button><button id="advance">当前句 → 第 85 句</button>
+<label>字幕 <select id="mode"><option value="bilingual">双语</option><option value="english">英文</option></select></label>
+<label>查词响应 <select id="lookup"><option value="normal">正常</option><option value="long">长释义</option><option value="empty">无释义</option><option value="failure">请求失败</option><option value="loading">持续加载</option></select></label>
+<label><input id="empty" type="checkbox"/>模拟空字幕</label><span id="audit" role="status"></span></div>
+<div class="html5-video-player"><video></video><div class="fixture-scene">A space for watching.<small>模拟播放器和词典数据 · 使用生产界面与定位模块</small></div><div class="ytp-chrome-bottom"><div class="ytp-left-controls"><button id="play">播放 / 暂停</button><span id="time"></span></div></div></div>
+<div class="fixture-copy"><h2>页面正文区域</h2><p>滚动后，字幕应跟随播放器；播放器完全离开视口后，字幕应隐藏。此页面不连接扩展、不读取个人词库，也不验证 YouTube 字幕抓取。</p></div>
+<script type="module" src="./watch.tsx"></script></body></html>

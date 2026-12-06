@@ -1,0 +1,24 @@
+/* Shared semantic colors; player captions deliberately keep their own contrast palette. */
+:root, :host {
+  --lb-page: #111318; --lb-surface: #1b2028; --lb-subtle: #131820; --lb-hover: #29323e;
+  --lb-text: #edf0f5; --lb-muted: #b7c0ce; --lb-line: #596576;
+  --lb-accent: #f0c879; --lb-on-accent: #261b06; --lb-link: #b8d5ff;
+  --lb-status: #b6d7ff; --lb-status-bg: #293e59; --lb-success: #b4efc9; --lb-success-bg: #244835;
+  --lb-danger: #ffb7ac; --lb-warning: #f4d58b; --lb-warning-bg: #342b23;
+  color-scheme: dark;
+}
+:root[data-lb-theme='paper'], :host([data-lb-theme='paper']) {
+  --lb-page: #f5f2ea; --lb-surface: #fffdf7; --lb-subtle: #eee9dd; --lb-hover: #e9e1ce;
+  --lb-text: #272a2e; --lb-muted: #5f635f; --lb-line: #7c8178;
+  --lb-accent: #715211; --lb-on-accent: #fffdf5; --lb-link: #2259a0;
+  --lb-status: #245239; --lb-status-bg: #e0eddf; --lb-success: #245239; --lb-success-bg: #e0eddf;
+  --lb-danger: #9c3329; --lb-warning: #715211; --lb-warning-bg: #eee4c9;
+  color-scheme: light;
+}
+:root[data-lb-theme='forest'], :host([data-lb-theme='forest']) {
+  --lb-page: #10201b; --lb-surface: #192e26; --lb-subtle: #12231d; --lb-hover: #2a4437;
+  --lb-text: #edf4ed; --lb-muted: #b5c8ba; --lb-line: #718c7c;
+  --lb-accent: #b6d89e; --lb-on-accent: #14240f; --lb-link: #b7d8ed;
+  --lb-status: #d1e6b4; --lb-status-bg: #324a30; --lb-success: #d1e6b4; --lb-success-bg: #324a30;
+  --lb-danger: #ffc0a7; --lb-warning: #e5d9a7; --lb-warning-bg: #343822;
+}

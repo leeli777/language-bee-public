@@ -1,0 +1,1 @@
+These are synthetic, minimal format fixtures, not captured responses or personal browsing data. They exercise Netflix TTML (ticks, clock time, namespaces, nested line breaks), YouTube timedtext XML/JSON3, and malformed timing. They cannot automatically detect future platform changes without refreshing samples against real pages.

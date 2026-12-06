@@ -1,0 +1,9 @@
+{
+  "bos_id": 1,
+  "eos_id": 2,
+  "start_id": 1,
+  "unknown_id": 3,
+  "graphemes": "____AIOWYbdfhijklmnpstuvwz'-.BCDEFGHJKLMNPQRSTUVXZacegoqrxy",
+  "phonemes": "____AIOWYbdfhijklmnpstuvwzæðŋɑɔəɛɜɡɪɹɾʃʊʌʒʔʤʧˈˌθᵊᵻ",
+  "max_steps": 64
+}

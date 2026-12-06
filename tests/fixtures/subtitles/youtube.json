@@ -1,0 +1,1 @@
+{"events":[{"tStartMs":1000,"dDurationMs":2000,"segs":[{"utf8":"Hello "},{"utf8":"there"}]},{"tStartMs":4000,"dDurationMs":1000,"segs":[{"utf8":"\n"}]},{"tStartMs":6000,"dDurationMs":-1,"segs":[{"utf8":"invalid"}]}]}

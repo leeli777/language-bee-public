@@ -1,0 +1,43 @@
+{
+  "name": "language-bee",
+  "version": "0.3.0.16",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite build --watch --mode development",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --maxWorkers=2 tests/ --exclude 'artifacts/**'",
+    "generate:wordnet": "node scripts/generate-wordnet.mjs",
+    "typecheck:browser": "tsc --noEmit -p tests/browser/tsconfig.json",
+    "test:python": "python3 -m unittest discover -s scripts -p \"test_beta_tools.py\"",
+    "package:beta": "python3 scripts/package_beta.py",
+    "test:browser": "node scripts/browser-smoke.mjs",
+    "test:extension": "node tests/browser/extension-regression.mjs"
+  },
+  "dependencies": {
+    "idb": "^8.0.0",
+    "onnxruntime-web": "1.22.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@crxjs/vite-plugin": "3.0.0",
+    "@types/chrome": "^0.0.268",
+    "@types/node": "^24.0.0",
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "6.1.2",
+    "@xmldom/xmldom": "^0.9.12",
+    "fake-indexeddb": "^6.2.4",
+    "jsdom": "^25.0.1",
+    "playwright": "1.56.1",
+    "typescript": "^5.5.2",
+    "vite": "8.3.5",
+    "vitest": "5.0.5",
+    "wordnet-db": "^3.1.14"
+  },
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+  }
+}

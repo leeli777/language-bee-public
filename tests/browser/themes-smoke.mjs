@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const browser = await chromium.launch({ ...(process.env.CI ? {} : { channel: 'chrome' }), headless: true });
+const context = await browser.newContext({ viewport: { width: 1320, height: 1000 } });
+const page = await context.newPage(), errors = [], checks = [];
+page.on('pageerror', error => errors.push(error.message));
+const output = resolve(process.env.SMOKE_OUTPUT || 'artifacts/themes'); await mkdir(output, { recursive: true });
+const origin = process.env.FIXTURE_ORIGIN;
+try {
+  await page.goto(origin + '/tests/browser/index.html');
+  await page.getByRole('button', { name: '创建测试条目', exact: true }).click();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  for (const name of ['允许在线词典补充', '自动翻译中文字幕（本机）']) assert.equal(await page.getByLabel(name, { exact: true }).isChecked(), false);
+  assert.equal(await page.getByLabel('允许本机英语发音', { exact: true }).isChecked(), true);
+  assert.equal(await page.getByLabel('英语音色').inputValue(), 'af_heart');
+  assert.equal(await page.locator('html').getAttribute('data-lb-theme'), 'honey');
+  for (const [id, name] of [['paper', '纸张日光'], ['forest', '森林静读'], ['honey', '蜂蜜夜读']]) {
+    await page.getByRole('button', { name: new RegExp(name) }).click();
+    await page.waitForFunction(value => document.documentElement.dataset.lbTheme === value, id);
+    await page.locator('.page').screenshot({ path: resolve(output, id + '.png') });
+    await page.reload(); await page.getByRole('button', { name: '设置', exact: true }).click();
+    assert.equal(await page.locator('html').getAttribute('data-lb-theme'), id);
+    await page.setViewportSize({ width: 390, height: 900 });
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.locator('.page').screenshot({ path: resolve(output, id + '-narrow.png') });
+    await page.setViewportSize({ width: 1320, height: 1000 });
+    const popup = await context.newPage(); popup.on('pageerror', error => errors.push(error.message));
+    await popup.setViewportSize({ width: 360, height: 1000 });
+    await popup.goto(origin + '/tests/browser/popup.html');
+    await popup.waitForFunction(value => document.documentElement.dataset.lbTheme === value, id);
+    await popup.screenshot({ path: resolve(output, id + '-popup.png'), fullPage: true }); await popup.close();
+    const watch = await context.newPage(); watch.on('pageerror', error => errors.push(error.message));
+    await watch.goto(origin + '/tests/browser/watch.html');
+    await watch.waitForFunction(value => document.getElementById('language-bee-root')?.dataset.lbTheme === value, id);
+    await watch.getByRole('button', { name: '逐字稿（Transcript）', exact: true }).click();
+    await watch.locator('.lb-primary').waitFor();
+    assert.equal(await watch.locator('.lb-primary').evaluate(node => getComputedStyle(node).color), 'rgb(255, 255, 255)');
+    await watch.locator('.lb-transcript-row[aria-current=true]').getByRole('button', { name: 'figure', exact: true }).click();
+    await watch.locator('.lb-lookup-card').waitFor();
+    await watch.screenshot({ path: resolve(output, id + '-watch.png') }); await watch.close();
+    await page.getByRole('button', { name: '词库', exact: true }).click();
+    await page.locator('.page').screenshot({ path: resolve(output, id + '-library.png') });
+    await page.getByRole('button', { name: /^(开始|继续)复习（2）$/ }).click();
+    await page.getByRole('button', { name: '显示答案', exact: true }).click();
+    await page.locator('.page').screenshot({ path: resolve(output, id + '-review.png') });
+    await page.getByRole('button', { name: '设置', exact: true }).click();
+    checks.push(name + ': persisted settings, 390px fits, popup, library/review, shadow transcript/lookup, fixed caption contrast');
+  }
+  await page.locator('.settings .lb-speak').last().click();
+  assert.equal(await page.locator('.settings .lb-speak').last().getAttribute('aria-pressed'), 'true');
+  await page.locator('.settings .lb-speak').last().click();
+  assert.deepEqual(errors, []);
+  await writeFile(resolve(output, 'smoke.json'), JSON.stringify({ kind: 'isolated-browser-synthetic-data', checks, errors }, null, 2));
+  console.log('PASS themes, safe defaults, persistence, responsive settings and explicit speech audition (synthetic speech fixture)');
+} finally { await browser.close(); }

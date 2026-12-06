@@ -1,0 +1,79 @@
+[
+  {
+    "key": "learning",
+    "word": "learning",
+    "kind": "word",
+    "definitions": [
+      "The process of acquiring knowledge or skills."
+    ],
+    "examples": [
+      "Learning a language takes practice."
+    ],
+    "definitionSource": "personal",
+    "exampleSource": "personal",
+    "notes": "Synthetic acceptance fixture: preserve this note.",
+    "contexts": [
+      {
+        "platform": "youtube",
+        "videoTitle": "Public TED test video",
+        "url": "https://www.youtube.com/watch?v=o_XVt5rdpFY",
+        "timestamp": 13.0,
+        "sourceText": "I love learning foreign languages.",
+        "savedAt": 1
+      },
+      {
+        "platform": "youtube",
+        "videoTitle": "Public TED test video",
+        "url": "https://www.youtube.com/watch?v=o_XVt5rdpFY",
+        "timestamp": 188,
+        "sourceText": "Learning together makes practice enjoyable.",
+        "savedAt": 2
+      }
+    ],
+    "marked": true,
+    "status": "learning",
+    "review": {
+      "dueAt": 1,
+      "intervalDays": 0,
+      "easeFactor": 2.5,
+      "repetitions": 0
+    },
+    "createdAt": 1,
+    "updatedAt": 1,
+    "preferredContext": 1
+  },
+  {
+    "key": "foreign",
+    "word": "foreign",
+    "kind": "word",
+    "definitions": [
+      "From another country."
+    ],
+    "examples": [
+      "She enjoys learning foreign languages."
+    ],
+    "definitionSource": "personal",
+    "exampleSource": "personal",
+    "notes": "Synthetic acceptance fixture: preserve this note.",
+    "contexts": [
+      {
+        "platform": "youtube",
+        "videoTitle": "Public TED test video",
+        "url": "https://www.youtube.com/watch?v=o_XVt5rdpFY",
+        "timestamp": 13.0,
+        "sourceText": "I love learning foreign languages.",
+        "savedAt": 1
+      }
+    ],
+    "marked": true,
+    "status": "learning",
+    "review": {
+      "dueAt": 1,
+      "intervalDays": 0,
+      "easeFactor": 2.5,
+      "repetitions": 0
+    },
+    "createdAt": 1,
+    "updatedAt": 1
+  }
+]

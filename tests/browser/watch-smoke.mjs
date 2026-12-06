@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const origin = process.env.FIXTURE_ORIGIN || 'http://127.0.0.1:4179';
+const output = resolve(process.env.SMOKE_OUTPUT || 'docs/validation/youtube-ux-2026-10-28');
+await mkdir(output, { recursive: true });
+const browser = await chromium.launch({ ...(process.env.CI ? {} : { channel: 'chrome' }), headless: true });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const errors = [];
+page.on('pageerror', error => errors.push(error.message));
+const passed = [];
+let failure;
+const record = name => { passed.push(name); console.log('PASS', name); };
+const panel = page.locator('.lb-transcript');
+const card = page.locator('.lb-lookup-card');
+const closeCard = () => page.getByRole('button', { name: '关闭释义', exact: true }).click();
+const closePanel = () => page.getByRole('button', { name: '关闭逐字稿', exact: true }).click();
+const openPanel = () => page.getByRole('button', { name: '逐字稿（Transcript）', exact: true }).click();
+const word = () => page.locator('.lb-transcript-row[aria-current=true]').getByRole('button', { name: 'figure', exact: true });
+async function inPlayer() {
+  await page.waitForFunction(() => {
+    const frame = document.querySelector('#language-bee-root')?.shadowRoot.querySelector('.lb-player-subtitles');
+    const a = frame?.getBoundingClientRect(), b = document.querySelector('.html5-video-player')?.getBoundingClientRect();
+    return a && b && Math.abs(a.width - b.width) < 1 && Math.abs(a.left - b.left) < 1 && Math.abs(a.top - b.top) < 1;
+  });
+  await page.locator('.lb-overlay').waitFor({ state: 'visible' });
+  const a = await page.locator('.lb-overlay').boundingBox(), p = await page.locator('.html5-video-player').boundingBox();
+  assert(a && p); assert(a.x >= p.x && a.x + a.width <= p.x + p.width + 1);
+  assert(a.y >= Math.max(56, p.y) - 1 && a.y + a.height <= p.y + p.height - 55);
+}
+try {
+  await page.goto(origin + '/tests/browser/watch.html');
+  await page.locator('.lb-primary').waitFor(); await inPlayer();
+  record('normal bilingual long captions stay inside player and above controls');
+  await openPanel();
+  const p = await page.locator('.html5-video-player').boundingBox(), t = await panel.boundingBox();
+  assert(t.x >= p.x + p.width); record('desktop transcript occupies space beside player');
+  await page.getByRole('textbox', { name: '搜索逐字稿' }).fill('together');
+  assert.equal(await page.getByRole('checkbox', { name: '跟随当前句', exact: true }).isChecked(), false);
+  assert.match(await page.locator('.lb-transcript-count').innerText(), /搜索中/);
+  await page.getByRole('checkbox', { name: '跟随当前句', exact: true }).check();
+  assert.equal(await page.getByRole('textbox', { name: '搜索逐字稿' }).inputValue(), '');
+  const follow = page.getByRole('checkbox', { name: '跟随当前句', exact: true });
+  const list = panel.locator('.lb-transcript-list');
+  const activeRow = list.locator('[aria-current=true]');
+  const rowIsVisible = () => activeRow.evaluate(row => {
+    const bounds = row.getBoundingClientRect();
+    const listBounds = row.parentElement.getBoundingClientRect();
+    return bounds.top >= listBounds.top && bounds.bottom <= listBounds.bottom;
+  });
+  assert.equal(await list.locator('.lb-transcript-row').count(), 170);
+  assert.equal(await panel.getByRole('navigation').count(), 0);
+  await list.hover();
+  await page.mouse.wheel(0, 1000);
+  await page.waitForFunction(() => !document.querySelector('#language-bee-root').shadowRoot.querySelector('.lb-transcript input[type=checkbox]').checked);
+  await page.waitForFunction(() => document.querySelector('#language-bee-root').shadowRoot.querySelector('.lb-transcript-list').scrollTop > 100);
+  const manualScroll = await list.evaluate(node => node.scrollTop);
+  await page.getByRole('button', { name: '当前句 → 第 85 句', exact: true }).click();
+  await activeRow.locator('time').filter({ hasText: '7:00' }).waitFor();
+  assert.equal(await list.evaluate(node => node.scrollTop), manualScroll);
+  await follow.check();
+  assert(await rowIsVisible());
+  await closePanel();
+  await openPanel();
+  assert(await rowIsVisible());
+  record('all rows scroll continuously; search and wheel suspend follow; re-enabling and reopening restore the current cue');
+  await word().click(); assert.equal(await page.locator('#audit').innerText(), '模拟已暂停');
+  const a = await word().boundingBox(), b = await card.boundingBox();
+  assert(b.x + b.width <= a.x || b.x >= a.x + a.width || b.y + b.height <= a.y || b.y >= a.y + a.height);
+  await page.keyboard.press('Escape'); assert.equal(await card.count(), 0); assert.equal(await page.locator('#audit').innerText(), '模拟播放中');
+  await page.locator('#play').click(); await word().click(); await closeCard();
+  assert.equal(await page.locator('#audit').innerText(), '模拟已暂停'); await page.locator('#play').click();
+  record('word remains visible; Escape resumes a borrowed pause and preserves a pre-existing pause (simulated media)');
+  await page.locator('#lookup').selectOption('long'); await word().click();
+  assert((await card.boundingBox()).height <= 420);
+  await card.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  const c = await page.getByRole('button', { name: '关闭释义', exact: true }).boundingBox();
+  assert(c.y >= 0 && c.y + c.height <= 900); await closeCard();
+  record('long definitions scroll within 420px with close control visible');
+  for (const [mode, text] of [['empty', '暂未找到可靠释义'], ['failure', '词典暂不可用'], ['loading', '正在查词']]) {
+    await page.locator('#lookup').selectOption(mode); await word().click();
+    await card.getByText(text, { exact: false }).waitFor(); await closeCard();
+  }
+  record('empty, failure and loading states remain dismissible');
+  await page.locator('#lookup').selectOption('failure'); await word().click();
+  await page.locator('#lookup').selectOption('normal');
+  await page.getByRole('button', { name: '重试查词', exact: true }).click();
+  await page.locator('.lb-brief-definition').waitFor(); await closeCard();
+  record('failed lookup can retry without leaving the card');
+  await page.getByRole('button', { name: '逐字稿帮助', exact: true }).click();
+  await page.getByRole('button', { name: '知道了', exact: true }).click();
+  await page.getByRole('button', { name: '逐字稿帮助', exact: true }).click();
+  assert.match(await page.locator('.lb-transcript-help').innerText(), /点单词查词/);
+  await closePanel(); await page.locator('#empty').check(); await openPanel();
+  await panel.getByRole('status').filter({ hasText: '等待英文字幕' }).waitFor();
+  assert.match(await panel.innerText(), /CC（字幕）/);
+  await closePanel(); await page.locator('#empty').uncheck();
+  record('help reopens; empty transcript gives CC and language-selection steps');
+  await page.evaluate(() => window.scrollTo(0, 1000));
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('#language-bee-root').shadowRoot.querySelector('.lb-player-subtitles')).display === 'none');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  record('offscreen player hides subtitles');
+  for (const width of [1024, 900, 640, 420]) {
+    await page.setViewportSize({ width, height: 740 });
+    await page.locator('#mode').selectOption('english'); await page.locator('.lb-secondary').waitFor({ state: 'detached' }); await inPlayer();
+    await page.locator('#mode').selectOption('bilingual'); await page.locator('.lb-secondary').waitFor({ state: 'visible' }); await inPlayer();
+    await openPanel();
+    const b = await panel.boundingBox(); assert(b.x >= 0 && b.x + b.width <= width && b.y >= 56 && b.y + b.height <= 740);
+    await closePanel();
+    record(`${width}px English/bilingual captions and panel viewport bounds`);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator('#theater').click(); await inPlayer(); await openPanel();
+  const overlay = await page.locator('.lb-overlay').boundingBox(), transcript = await panel.boundingBox();
+  assert(overlay.x + overlay.width <= transcript.x); await closePanel();
+  record('theater layout reserves space when transcript overlaps the player');
+  await page.locator('#fullscreen').click();
+  await page.waitForFunction(() => !!document.fullscreenElement); await inPlayer();
+  await openPanel(); await closePanel(); await page.evaluate(() => document.exitFullscreen());
+  await page.waitForFunction(() => !document.fullscreenElement);
+  record('requestFullscreen/exitFullscreen relocate overlay and retain transcript open/close (native Escape not covered)');
+  await page.locator('#theater').click(); await page.evaluate(() => window.scrollTo(0, 0)); await openPanel();
+  await page.screenshot({ path: resolve(output, 'watch-desktop.png') });
+  const popup = await browser.newPage({ viewport: { width: 320, height: 600 } });
+  await popup.goto(origin + '/tests/browser/popup.html');
+  await popup.getByRole('button', { name: '打开词库与复习' }).waitFor();
+  await popup.getByRole('slider', { name: /字幕字号/ }).focus(); await popup.keyboard.press('ArrowRight');
+  assert.match(await popup.locator('output').first().innerText(), /27 px/);
+  await popup.getByRole('slider', { name: /字幕时间偏移/ }).focus(); await popup.keyboard.press('ArrowRight');
+  assert.match(await popup.locator('output').last().innerText(), /\+0.1 秒/);
+  await popup.screenshot({ path: resolve(output, 'popup.png'), fullPage: true });
+  record('popup native sliders respond to keyboard and expose current values');
+  assert.deepEqual(errors, []);
+} catch (error) {
+  failure = String(error);
+  await page.screenshot({ path: resolve(output, 'failure.png') });
+  console.error(await page.evaluate(() => {
+    const s = document.querySelector('#language-bee-root')?.shadowRoot;
+    return { time: document.querySelector('#time')?.textContent, follow: s?.querySelector('input[type=checkbox]')?.checked, status: s?.querySelector('.lb-transcript-count')?.textContent, nav: s?.querySelector('nav')?.textContent, active: s?.querySelector('[aria-current=true]')?.textContent, player:document.querySelector('.html5-video-player')?.getBoundingClientRect().toJSON(), overlay:s?.querySelector('.lb-overlay')?.getBoundingClientRect().toJSON(), frame:s?.querySelector('.lb-player-subtitles')?.getAttribute('style') };
+  }));
+  throw error;
+} finally {
+  await writeFile(resolve(output, 'smoke.json'), JSON.stringify({ testedAt: new Date().toISOString(), result: failure ? 'fail' : 'pass', scope: 'Isolated local Chrome, synthetic media/captions/dictionary. Not real YouTube or installed extension acceptance.', passed, pageErrors: errors, failure }, null, 2) + '\n');
+  await browser.close();
+}

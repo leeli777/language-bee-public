@@ -1,0 +1,6 @@
+.lb-speech { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: 100%; vertical-align: middle; }
+.lb-speak { border: 0; background: transparent; color: var(--lb-link, #b9dcff); cursor: pointer; padding: 3px 7px; font: 400 13px/1.5 system-ui, sans-serif; }
+.lb-speak:focus-visible { outline: 2px solid var(--lb-accent, #9ac7ff); outline-offset: 2px; }
+.lb-speech-status { flex-basis: 100%; max-width: 340px; color: var(--lb-danger, #edbea7); font: 400 12px/1.5 system-ui, sans-serif; overflow-wrap: anywhere; }
+
+.lb-speak:disabled { color: var(--lb-muted, #b7c0ce); cursor: default; }

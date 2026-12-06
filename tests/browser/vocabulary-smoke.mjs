@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { resolve, join } from 'node:path';
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const origin = process.env.FIXTURE_ORIGIN || 'http://127.0.0.1:4181';
+const output = resolve(process.env.SMOKE_OUTPUT || 'docs/validation/vocabulary-ux-2026-10-29');
+await mkdir(output, { recursive: true });
+const temporary = await mkdtemp(join(tmpdir(), 'language-bee-vocabulary-'));
+const browser = await chromium.launch({ ...(process.env.CI ? {} : { channel: 'chrome' }), headless: true });
+const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
+const page = await context.newPage();
+const errors = [], passed = [];
+page.on('pageerror', error => errors.push(error.message));
+const record = name => { passed.push(name); console.log('PASS', name); };
+const button = name => page.getByRole('button', { name, exact: true });
+const entry = word => page.getByRole('article', { name: '词条：' + word, exact: true });
+const search = page.getByRole('searchbox', { name: '搜索词库', exact: true });
+const details = name => page.locator('summary').filter({ hasText: name });
+async function download(name) {
+ const pending = page.waitForEvent('download'); await button(name).click();
+ const result = await pending; return await readFile(await result.path(), 'utf8');
+}
+async function backup() { return JSON.parse(await download('备份全部词库')); }
+async function bounds() {
+ assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+ const grid = await page.locator('.grid').boundingBox();
+ for (const box of await page.locator('.entry').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()))) {
+  assert(box.x >= 0 && box.x + box.width <= (await page.viewportSize()).width + 1);
+ }
+ assert(grid);
+}
+let failure;
+try {
+ await page.goto(origin + '/tests/browser/index.html');
+ await page.getByText('还没有收藏词条', { exact: true }).waitFor();
+ await button('设置').click();
+ assert.equal(await page.getByText(/Beta feedback|测试反馈|¥5\/月|我愿意付费|导出测试数据/).count(), 0);
+ record('settings omit beta feedback and price testing');
+ assert.equal(await page.getByLabel('允许本机英语发音', { exact: true }).isChecked(), true);
+ await page.getByLabel('允许本机英语发音', { exact: true }).click();
+ await page.locator('.settings .lb-speak').first().waitFor({ state: 'detached' });
+ await page.getByLabel('允许本机英语发音', { exact: true }).click();
+ await page.waitForFunction(() => document.querySelector('.settings .lb-speak')?.disabled === false);
+ await button('词库').click();
+ await button('创建测试条目').click(); await entry('learning').waitFor();
+ assert.equal(await page.locator('.entry').count(), 2);
+ assert.equal(await page.locator('.data-management').getAttribute('open'), null);
+ assert.equal(await page.locator('.other-exports').getAttribute('open'), null);
+ await search.fill('no matching word'); await page.getByText('没有匹配结果', { exact: true }).waitFor();
+ assert.equal(await page.getByText('还没有收藏词条', { exact: true }).count(), 0);
+ await page.locator('.empty').getByRole('button', { name: '清除搜索', exact: true }).click();
+ await search.fill('learning'); assert.equal(await page.locator('.entry').count(), 1); await search.fill('');
+ record('empty, matching and no-match search states; data tools collapsed by default');
+ await entry('learning').getByRole('button', { name: '编辑内容', exact: true }).click();
+ assert(await page.locator('dialog').evaluate(node => node.matches(':modal')));
+ await button('取消').click(); await page.locator('dialog').waitFor({ state: 'detached' });
+ await page.locator('#fail-save').check();
+ await entry('learning').getByRole('button', { name: '编辑内容', exact: true }).click();
+ const notes = page.getByRole('textbox', { name: '笔记', exact: true });
+ await notes.fill('Synthetic edited note.');
+ await page.keyboard.press('Escape'); await page.getByText('有尚未保存的修改。', { exact: false }).waitFor();
+ assert.equal(await notes.inputValue(), 'Synthetic edited note.');
+ await button('继续编辑').click();
+ assert(await page.locator('dialog').evaluate(node => node.matches(':modal')));
+ await button('保存内容').click(); await page.getByRole('alert').getByText('模拟保存失败', { exact: false }).waitFor();
+ assert.equal(await notes.inputValue(), 'Synthetic edited note.');
+ // Change only the isolated test bridge failure switch; keep the production draft mounted.
+ await page.locator('#fail-save').evaluate(node => { node.checked = false; });
+ await button('保存内容').click(); await page.locator('dialog').waitFor({ state: 'detached' });
+ await page.getByText('“learning”的修改已保存。', { exact: true }).waitFor();
+ await details('数据管理').click();
+ const beforeDelete = await backup();
+ assert.equal(beforeDelete.entries.find(item => item.key === 'learning').notes, 'Synthetic edited note.');
+ assert.equal(beforeDelete.entries.find(item => item.key === 'learning').review.repetitions, 0);
+ record('native modal blocks card switching; Escape guards dirty draft; failed save retains input and retries');
+ await entry('foreign').getByRole('button', { name: '移入回收区', exact: true }).click();
+ await page.locator('.delete-undo').waitFor(); assert.equal(await entry('foreign').count(), 0);
+ const withTrash = await backup();
+ assert(withTrash.entries.find(item => item.key === 'foreign').deletedAt);
+ await button('撤销删除').click(); await entry('foreign').waitFor();
+ let after = await backup();
+ assert.deepEqual(after.entries.find(item => item.key === 'foreign').review, beforeDelete.entries.find(item => item.key === 'foreign').review);
+ await entry('foreign').getByRole('button', { name: '移入回收区', exact: true }).click();
+ await button('回收区').click(); await page.locator('.trash-row').getByRole('button', { name: '恢复', exact: true }).click();
+ await entry('foreign').waitFor(); await button('关闭回收区').click();
+ record('near-card deletion undo and trash restore preserve review progress');
+ await search.fill('learning');
+ after = await backup(); assert.equal(after.entries.length, 2);
+ await details('其他导出格式').click();
+ const csv = await download('导出 CSV'), tsv = await download('导出 Anki TSV');
+ assert.equal(csv.split('\n').length, 2); assert(csv.includes('"learning"')); assert(!csv.includes('"foreign"'));
+ assert.equal(tsv.split('\n').length, 2); assert(tsv.startsWith('Word\t'));
+ const backupFile = join(temporary, 'backup.json'); await writeFile(backupFile, JSON.stringify(after));
+ const fileInput = page.getByLabel('恢复备份', { exact: false });
+ await fileInput.setInputFiles(backupFile); await page.getByText('已恢复 0 条；保留 2 条已有词条及进度。', { exact: true }).waitFor();
+ assert.deepEqual((await backup()).entries, after.entries);
+ const invalid = join(temporary, 'invalid.json'); await writeFile(invalid, '{bad JSON');
+ await fileInput.setInputFiles(invalid); await page.getByRole('alert').getByText('不是有效的 JSON', { exact: false }).waitFor();
+ assert.deepEqual((await backup()).entries, after.entries);
+ const restoredContext = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+ const restored = await restoredContext.newPage(); await restored.goto(origin + '/tests/browser/index.html');
+ await restored.getByText('还没有收藏词条', { exact: true }).waitFor();
+ await restored.locator('.data-management summary').first().click();
+ await restored.getByLabel('恢复备份', { exact: false }).setInputFiles(backupFile);
+ await restored.getByText('已恢复 2 条；保留 0 条已有词条及进度。', { exact: true }).waitFor();
+ assert.equal(await restored.locator('.entry').count(), 2); await restoredContext.close();
+ record('real browser downloads and file-input restore: JSON full library, CSV/Anki filter, duplicate/invalid/missing restore');
+ await search.fill(''); await details('数据管理').click();
+ await button('开始复习（2）').click();
+ const first = await page.locator('.review-title h2').innerText();
+ await button('显示答案').click(); await button('还不熟，再复习').click();
+ await page.waitForFunction(word => document.querySelector('.review-title h2')?.textContent !== word, first);
+ assert.notEqual(await page.locator('.review-title h2').innerText(), first);
+ await button('显示答案').click(); await button('记住了，下一条').click();
+ await page.waitForFunction(word => document.querySelector('.review-title h2')?.textContent === word, first);
+ assert.equal(await page.locator('.review-title h2').innerText(), first);
+ assert.match(await page.locator('.page-header p').innerText(), /本轮剩余 1 条/);
+ await page.locator('.review-count-help summary').click();
+ await page.getByText('当前到期 0 条，用于开始新轮次。', { exact: false }).waitFor();
+ assert.match(await page.locator('.review-count-help').innerText(), /当前到期 0 条/);
+ await button('显示答案').click(); await button('稍后继续').click();
+ await page.reload(); await button('继续复习（1）').click();
+ assert.equal(await page.locator('.review-title h2').innerText(), first);
+ assert.equal(await page.locator('.grades').count(), 0);
+ await button('显示答案').click(); await button('还不熟，再复习').click();
+ await page.locator('.review-complete').waitFor();
+ assert.match(await page.locator('.review-complete').innerText(), /记住了 1 条 · 留待下轮 1 条/);
+ assert.match(await page.locator('.review-complete').innerText(), /最早到期/);
+ assert.equal(await page.getByRole('button', { name: /开始下一轮/ }).count(), 0);
+ await button('返回词库').click();
+ record('Again → Good → Again; zero due vs active round; interruption/reload/resume and deferred completion');
+ await page.reload(); await entry('learning').waitFor();
+ await page.locator('#fail-speech').check();
+ const speak = entry('learning').getByRole('button', { name: '朗读词条：learning', exact: true });
+ await speak.click();
+ const retrySpeech = entry('learning').getByRole('button', { name: '重试', exact: true });
+ await retrySpeech.waitFor();
+ await page.locator('#fail-speech').uncheck();
+ await retrySpeech.click();
+ assert.equal(await speak.getAttribute('aria-pressed'), 'true');
+ await speak.click();
+ assert.equal(await speak.getAttribute('aria-pressed'), 'false');
+ record('local speech failure, retry and stop, using a synthetic voice fixture');
+ const fixtures = JSON.parse(await readFile(new URL('./fixtures.json', import.meta.url), 'utf8'));
+ const long = {...fixtures[0], key:'antidisestablishmentarianism',word:'antidisestablishmentarianism',definitions:['A long primary definition. '.repeat(35), 'A second meaning.'],notes:'Long note. '.repeat(90),contexts:fixtures[0].contexts.map(item=>({...item,sourceText:'A long context sentence. '.repeat(20)}))};
+ const sentence = {...fixtures[1],key:'sentence:a sentence saved for reading.',word:'A sentence saved for reading.',kind:'sentence',definitions:[],examples:[]};
+ const many = Array.from({length:22},(_,i)=>({...fixtures[1],key:`fixture${String.fromCharCode(97+i)}`,word:`fixture${String.fromCharCode(97+i)}`,definitions:['Synthetic meaning.']}));
+ await page.locator('.data-management summary').first().click();
+ await fileInput.setInputFiles({ name:'mixed.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify([long,sentence,...many])) });
+ await page.getByText('已恢复 24 条；保留 0 条已有词条及进度。', { exact:true }).waitFor();
+ await details('数据管理').click();
+ for (const width of [1440,900,420,360]) {
+  await page.setViewportSize({width,height:900}); await bounds();
+  if (width===1440 || width===360) {
+   await page.evaluate(()=>window.scrollTo(0,document.querySelector('.page').offsetTop));
+   await page.screenshot({path:resolve(output,`library-${width}.png`)});
+  }
+ }
+ await page.setViewportSize({width:420,height:900});
+ await search.focus(); await page.keyboard.press('Tab');
+ assert(await page.evaluate(()=>document.activeElement.matches(':focus-visible')));
+ await button('开始复习（23）').click(); await button('显示答案').click();
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ assert.equal(await page.locator('.grades').evaluate(node=>getComputedStyle(node).position), 'static');
+ await page.locator('.reviewCard').screenshot({path:resolve(output,'review-420.png')});
+ record('26 mixed entries, long definitions/context, sentence collection, 1440/900/420/360px, keyboard focus, nonfixed review actions');
+ assert.deepEqual(errors, []);
+} catch (error) {
+ failure = String(error); await page.screenshot({path:resolve(output,'failure.png'),fullPage:true}); throw error;
+} finally {
+ await writeFile(resolve(output,'smoke.json'),JSON.stringify({testedAt:new Date().toISOString(),result:failure?'fail':'pass',scope:'Own isolated headless Chrome; production UI and IndexedDB; synthetic messages/audio/data. Does not verify installed extension, OS picker, or voice.',passed,pageErrors:errors,failure},null,2)+'\n');
+ await browser.close(); await rm(temporary,{recursive:true,force:true});
+}

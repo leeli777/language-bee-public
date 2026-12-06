@@ -1,0 +1,28 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Language Bee 内测：开始使用</title>
+<style>body{font:17px/1.7 system-ui;max-width:760px;margin:40px auto;padding:0 24px;background:#111318;color:#edf0f5}a{color:#b8d5ff}h1,h2{color:#f0c879}code{overflow-wrap:anywhere}li{margin:.6em 0}</style>
+<h1>Language Bee · 邀请内测</h1>
+<p>首轮以 Mac + 当前稳定版 Chrome + YouTube 为主。Netflix 为实验性功能，尚需本版真实视频复测。无需账号、Node、Python 或自行构建。本包不会自动更新。扩展界面为简体中文。</p>
+<h2>安装与第一次学习</h2><ol>
+<li>解压整个压缩包，放在固定位置，例如“文稿/Language Bee”。不要从压缩包或临时下载目录直接运行。</li>
+<li>在桌面版 Chrome 打开 <code>chrome://extensions</code>，启用<strong>开发者模式</strong>，选择<strong>加载已解压的扩展程序</strong>，选中含 <code>manifest.json</code> 的解压目录。在工具栏的拼图菜单中找到 Language Bee 蜜蜂图标，可将其固定。</li>
+<li>播放带英文字幕的 YouTube 视频。若视频在安装前已打开，先重新载入该标签页。开启 <strong>CC</strong>，在播放器设置中选英文。将鼠标移到播放器，在左下方控制栏点<strong>小蜜蜂图标</strong> 打开逐字稿。</li>
+<li>点击一条字幕，再选 <strong>⋯ → 手动选择短语</strong>，在同一句中选首词和末词，点 <strong>收藏短语</strong>。在工具栏弹窗中选 <strong>打开词库与复习 → 开始复习</strong>。带原句的短语可以先复习，再补释义。</li>
+<li>词库“数据管理”提供完整 JSON 备份，保留词条、观看来源、回收区和复习进度。超限会生成多份文件，须逐份下载和恢复。</li></ol>
+<p>首次点击朗读按钮时，确认一次性下载语音模型。在线词典可在设置中开启。</p>
+<p>Netflix 默认为关闭的实验性功能，尚需本候选版真实页面复测；请先用 YouTube 完成基础流程。</p>
+<h2>本机英语发音</h2><p>首次朗读时，确认从 Hugging Face 下载约 88 MiB 的 Kokoro 语音模型。下载完成后自动朗读。模型和已下载音色随后可离线使用，新音色按需下载。</p>
+<h2>在线增强与数据去向</h2><p>在线词典默认关闭。关闭在线词典会阻止新请求并取消等待中的请求；已发送的词条无法撤回。</p><ul>
+<li>播放器字幕：向 Netflix 字幕 CDN 或 YouTube 字幕端点读取本站轨道。主动打开外部词典时，所选词条传给目标词典。</li>
+<li>在线词典：所查词条发给 DictionaryAPI.dev，失败或无释义时才查询 Datamuse；本地词典可独立使用。</li>
+<li>本机整集翻译：缺少中文轨时，整集字幕由浏览器本地翻译，进度仅在当前页面保留。纯英文模式不需要字幕翻译。</li>
+<li>本机发音：确认后从 Hugging Face 下载固定版本模型及所选音色。朗读文字和生成的音频留在设备上，可在设置中清除缓存。</li>
+</ul>
+<p>没有自建账号后台或遥测。词库、来源和进度留在浏览器本地；下载的备份包含这些内容，请自行保管。回收区仍计入完整备份。CSV、Anki TSV 在次级入口，仅导出当前筛选的未删除词条，不用于完整恢复。</p>
+<h2>更新、回退与故障反馈</h2><ol>
+<li>更新前下载完整 JSON 备份（所有分片），保留上一包。不要卸载扩展、清理浏览器数据或更换 Chrome 配置。</li>
+<li>关闭视频页，将新版安装包的内容替换到原固定目录；在扩展管理页点“重新加载”，确认 ID 未变，再刷新视频。不要从另一目录重复加载。</li>
+<li>ID 变化时，新 ID 不能自动读取旧词库。保留旧扩展，先从旧词库备份，再在新词库逐份恢复；默认跳过已有词条，保护已有内容和进度。</li>
+<li>回退时以相同方式替换为上一包并重新加载。卸载或清理数据前先备份。缺字幕先检查平台 CC 与字幕轨；初始化失败会保留原生字幕，并提供刷新入口。</li></ol>
+<p>反馈请提供扩展版本、Chrome/macOS 版本、平台、步骤、预期与实际结果。不要发送个人词库、完整观看 URL、字幕请求链接、账号截图或敏感文本。此包为邀请测试候选，不是正式上架版本。</p>
+<h2>许可与源码</h2><p>应用按 GPL-3.0-or-later 提供，第三方数据保留各自许可。收到本安装包时，应同时收到同版本的 <strong>source.zip</strong> 源码包；文件名和校验值见随包验收记录。源码包包含构建说明和可编辑的应用源码、许可。无需公开 GitHub 账号即可使用收到的源码。</p>
+</html>

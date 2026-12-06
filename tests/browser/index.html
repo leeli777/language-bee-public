@@ -1,0 +1,12 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><title>Language Bee isolated acceptance</title>
+<body><aside style="padding:16px;border:2px solid #dbb94e">
+<h1>独立验收环境 · 仅合成测试数据</h1>
+<p>真实 VocabularyPage / IndexedDB；模拟 Chrome 消息和语音响应。不会读取扩展数据或连接语音服务。音频为静音测试文件。</p>
+<button id="seed">创建测试条目</button>
+<label><input id="hold" type="checkbox">暂缓语音响应</label>
+<button id="release">放行语音响应</button>
+<label><input id="fail-speech" type="checkbox">模拟语音合成失败</label>
+<label><input id="fail-save" type="checkbox">模拟保存失败</label>
+<details><summary>语音与数据核验记录</summary><pre id="audit" aria-label="验收记录"></pre>
+<pre id="data" aria-label="测试数据状态"></pre></details>
+</aside><div id="root"></div><script type="module" src="./main.ts"></script></body></html>

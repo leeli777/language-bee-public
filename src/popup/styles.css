@@ -1,0 +1,22 @@
+@import '../shared/theme.css';
+body { margin: 0; background: var(--lb-page); color: var(--lb-text); font: 13px/1.5 system-ui, sans-serif; }
+* { box-sizing: border-box; }
+main { width: 320px; padding: 16px; }
+h1 { font-size: 20px; margin: 0; }
+.sub { color: var(--lb-muted); margin-bottom: 16px; font-size: 11px; }
+section { border-top: 1px solid var(--lb-line); padding: 12px 0; }
+h2 { font-size: 12px; color: var(--lb-accent); margin: 0 0 10px; }
+label { display: block; margin: 10px 0; }
+select, input[type=range] { width: 100%; margin-top: 6px; accent-color: var(--lb-accent); }
+select { color: inherit; background: var(--lb-subtle); padding: 6px; border: 1px solid var(--lb-line); border-radius: 6px; }
+output { float: right; color: var(--lb-muted); font-variant-numeric: tabular-nums; }
+.check { display: flex; gap: 8px; align-items: center; }
+.check input { width: auto; accent-color: var(--lb-accent); }
+.stat { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px; padding: 10px; border-radius: 8px; background: var(--lb-subtle); }
+.hint { margin: 6px 0 0; color: var(--lb-muted); font-size: 11px; }
+.library { padding: 7px 9px; border: 1px solid var(--lb-line); border-radius: 6px; background: var(--lb-accent); color: var(--lb-on-accent); cursor: pointer; font: inherit; }
+.library:hover { background: var(--lb-hover); }
+.site-settings { border-top: 1px solid var(--lb-line); padding-top: 12px; }
+summary { cursor: pointer; color: var(--lb-link); }
+.shortcuts { margin-top: 14px; }
+:is(button, input, select, summary):focus-visible { outline: 2px solid var(--lb-accent); outline-offset: 3px; }

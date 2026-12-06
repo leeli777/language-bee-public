@@ -1,0 +1,1 @@
+{"extends":"../../tsconfig.json","include":["./main.ts","./watch.tsx","./popup.tsx","./vite.config.ts","../../src"],"compilerOptions":{"baseUrl":"../.."}}
