@@ -11,7 +11,7 @@ See **docs/BETA_START.html** in the source archive. The extension interface is i
    **保留备份。** 在词库中打开**数据管理**，导出完整 JSON 备份。
 
 Click a speaker button and confirm the one-time Kokoro voice model download (about 88 MiB). Your selection plays automatically when ready. The online dictionary is optional in Settings. Netflix is experimental and off by default.\
-首次点击朗读时，确认一次性从 Hugging Face 下载约 88 MiB 的 Kokoro 语音模型。下载完成后自动朗读刚才选中的词或句子。之后可离线朗读，设置中切换的音色按需下载。在线词典可在设置中开启。Netflix 为实验性功能，默认关闭。
+首次点击朗读时，确认一次性从 Hugging Face 下载约 88 MiB 的 Kokoro 语音模型。下载完成后自动朗读刚才选中的词或句子。之后可离线朗读，设置中切换的音色按需下载。在线词典可在设置中开启。Netflix 在未保存站点开关时默认开启。可在弹窗的「站点开关」关闭，已保存的选择会保留。
 
 ## Privacy
 

@@ -1,12 +1,22 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { normalizePreferences } from '../src/shared/preferences';
 import { siteEnabled } from '../src/shared/site-preferences';
 import { watchSessions } from '../src/content/session-watch';
 afterEach(() => vi.useRealTimers());
-it('defaults YouTube on, Netflix experimental off, and preserves explicit choices', () => {
+it('defaults YouTube on, Netflix on, and preserves explicit choices', () => {
  expect(siteEnabled({},'youtube')).toBe(true);
  expect(siteEnabled({youtubeEnabled:false},'youtube')).toBe(false);
- expect(siteEnabled({youtubeEnabled:false},'netflix')).toBe(false);
+ expect(siteEnabled({youtubeEnabled:false},'netflix')).toBe(true);
+ expect(siteEnabled({netflixEnabled:false},'netflix')).toBe(false);
  expect(siteEnabled({netflixEnabled:true},'netflix')).toBe(true);
+});
+it.each([
+  [undefined, true],
+  [{ youtubeEnabled: false }, true],
+  [{ netflixEnabled: false }, false],
+  [{ netflixEnabled: true }, true],
+])('normalizes Netflix preference %j to %s', (stored, enabled) => {
+  expect(normalizePreferences(stored).netflixEnabled).toBe(enabled);
 });
 it('detects event and silent history changes once and stops on cleanup', () => {
  vi.useFakeTimers();

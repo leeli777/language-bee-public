@@ -28,7 +28,7 @@ try {
   result.version = await page.evaluate(() => chrome.runtime.getManifest().version_name);
   await page.evaluate(() => { globalThis.__testSenders = []; chrome.runtime.onMessage.addListener((message, sender) => { globalThis.__testSenders.push({ type: message.type, url: sender.url, tabUrl: sender.tab?.url }); }); });
   const prefs = await page.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_PREFERENCES' }));
-  assert.equal(prefs.preferences.netflixEnabled, false);
+  assert.equal(prefs.preferences.netflixEnabled, true);
   assert.equal(prefs.preferences.onlineDictionaryEnabled, false);
   assert.equal(Object.hasOwn(prefs.preferences, 'localTranslationEnabled'), false);
   assert.equal(prefs.preferences.theme, 'honey');
@@ -72,6 +72,7 @@ try {
     contentType: 'text/vtt',
     body: 'WEBVTT\n\n00:00:01.000 --> 00:00:05.000\nNetflix 原生中文字幕\n'
   }));
+  await page.evaluate(() => chrome.runtime.sendMessage({type: 'SET_PREFERENCES', payload: { netflixEnabled: false }}));
   const netflix = await context.newPage();
   await netflix.goto('https://www.netflix.com/watch/100');
   await netflix.locator('video').waitFor({ state: 'attached' });
@@ -92,7 +93,7 @@ try {
   await netflixToggle.waitFor();
   await netflixToggle.click();
   await netflix.locator('.lb-transcript-row').filter({ hasText: 'Caption after browse.' }).waitFor();
-  result.checks.netflixDefaultOffAndColdWatchAfterPopupOptIn = true;
+  result.checks.netflixExplicitOffAndColdWatchAfterPopupOptIn = true;
   await netflixPopup.close();
   await Promise.all([interceptorInstalled(), netflix.goto('https://www.netflix.com/browse')]);
   assert.equal(await netflix.locator('#language-bee-root').count(), 0);

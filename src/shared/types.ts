@@ -95,7 +95,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   speechVoice: 'af_heart',
   setupComplete: false,
   youtubeEnabled: true,
-  netflixEnabled: false,
+  netflixEnabled: true,
   primaryLanguage: 'en',
   secondaryLanguage: 'zh-Hans',
   displayMode: 'bilingual',
