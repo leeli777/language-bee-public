@@ -10,7 +10,14 @@ const popupHtml = fileURLToPath(new URL('./src/popup/index.html', import.meta.ur
 const speechHtml = fileURLToPath(new URL('./src/speech/index.html', import.meta.url));
 const vocabularyHtml = fileURLToPath(new URL('./src/vocabulary/index.html', import.meta.url));
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  define: {
+    // Vitest exercises the retained translation implementation by default.
+    'import.meta.env.FEATURE_AUTO_TRANSLATE': JSON.stringify(
+      process.env.FEATURE_AUTO_TRANSLATE === '1' ||
+      (process.env.FEATURE_AUTO_TRANSLATE === undefined && mode === 'test')
+    )
+  },
   plugins: [react(), crx({ manifest }), {
     name: 'language-bee-main-world',
     async generateBundle() {
@@ -40,4 +47,4 @@ ${read('main-world.js')}
       input: { popup: popupHtml, vocabulary: vocabularyHtml, speech: speechHtml }
     }
   }
-});
+}));

@@ -9,7 +9,7 @@ export function normalizePreferences(value: unknown): UserPreferences {
   if (!value || typeof value !== 'object') return result;
   const input = value as Record<string, unknown>;
   for (const key of Object.keys(result) as Array<keyof UserPreferences>) {
-    const candidate = key === 'localTranslationEnabled' ? input[key] ?? input['onlineTranslationEnabled'] : input[key];
+    const candidate = import.meta.env.FEATURE_AUTO_TRANSLATE && key === 'localTranslationEnabled' ? input[key] ?? input['onlineTranslationEnabled'] : input[key];
     if (typeof candidate === typeof result[key] && (typeof candidate !== 'number' || Number.isFinite(candidate))) Object.assign(result, { [key]: candidate });
   }
   if (!['english', 'chinese', 'bilingual'].includes(result.displayMode)) result.displayMode = DEFAULT_PREFERENCES.displayMode;

@@ -26,7 +26,8 @@ class BetaToolsTest(unittest.TestCase):
             tracked = '\0'.join(sources).encode()
             with patch('package_beta.subprocess.check_output', side_effect=['fixture-commit\n', '', tracked]), patch('package_beta.subprocess.run') as build:
                 output = package_beta.package(root)
-                build.assert_called_once_with(['npm', 'run', 'build'], cwd=root, check=True)
+                build.assert_called_once_with(['npm', 'run', 'build'], cwd=root, check=True,
+                                              env={**package_beta.os.environ, 'FEATURE_AUTO_TRANSLATE': '0'})
             with zipfile.ZipFile(output) as archive:
                 self.assertIsNone(archive.testzip())
                 self.assertIn('manifest.json', archive.namelist())

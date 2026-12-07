@@ -19,7 +19,6 @@ Vocabulary and the subtitle context you choose to save stay in your browser. Sav
 
 - **Subtitles.** Netflix and YouTube receive requests for native caption resources for the current video, with the platform's caption request parameters.
 - **Dictionary.** WordNet runs locally. If you enable online lookup, DictionaryAPI.dev receives the selected English word, and Datamuse can receive it if the first service fails or has no definition. External dictionary links send the word in the destination URL when opened.
-- **Translation.** Optional whole-episode translation uses Chrome Translator on the device. Chrome may download its translation model on first use. Subtitle text stays on the device and progress lasts for the viewing session.
-- **Voice.** The Kokoro English model and selected voice download from Hugging Face after first-use consent. Cached voices run on device without external requests.
+- **Voice.** The Kokoro English model and selected voice download from Hugging Face after first-use consent, with ModelScope and hf-mirror as fallbacks in that order. Cached voices run on device without external requests.
 
-**隐私。** 除了你主动收藏的词汇及字幕上下文，Language Bee 不保留浏览或观看历史。收藏的上下文可能包含原句、相邻字幕、视频标题、链接和播放位置。字幕处理只使用临时内存。仅在启用在线词典并查词时，DictionaryAPI.dev 会收到所选词条，失败或没有释义时才查询 Datamuse。主动打开外部词典链接时，目标网站会收到词条。发音资源按需从 Hugging Face 下载，朗读文本和音频在设备上处理。整集字幕使用浏览器本地翻译，翻译进度仅在当前页面保留。
+**隐私。** 除了你主动收藏的词汇及字幕上下文，Language Bee 不保留浏览或观看历史。收藏的上下文可能包含原句、相邻字幕、视频标题、链接和播放位置。字幕处理只使用临时内存。仅在启用在线词典并查词时，DictionaryAPI.dev 会收到所选词条，失败或没有释义时才查询 Datamuse。主动打开外部词典链接时，目标网站会收到词条。发音资源按需从 Hugging Face 下载，朗读文本和音频在设备上处理。

@@ -28,6 +28,7 @@ export class YouTubeAdapter extends BaseAdapter {
     const state = this.currentState();
     if (!state) return;
     const translated = url.searchParams.has('tlang');
+    if (!import.meta.env.FEATURE_AUTO_TRANSLATE && translated) return;
     const rank = translated ? 0 : url.searchParams.get('kind') === 'asr' ? 1 : 2;
     if ((state.ranks.get(detail.lang) ?? -1) > rank) return;
     let cues: SubtitleCue[] = [];
@@ -148,6 +149,7 @@ export class YouTubeAdapter extends BaseAdapter {
       try {
         const url = new URL(track.baseUrl);
         if (url.protocol !== 'https:' || !(url.hostname === 'youtube.com' || url.hostname.endsWith('.youtube.com')) || url.pathname !== '/api/timedtext' || url.searchParams.get('v') !== currentVideoId()) continue;
+        if (!import.meta.env.FEATURE_AUTO_TRANSLATE && url.searchParams.has('tlang')) continue;
         const rank = track.kind === 'asr' || url.searchParams.get('kind') === 'asr' ? 1 : 2;
         const previous = state.tracks.get(track.languageCode);
         if (previous && previous.rank > rank) continue;

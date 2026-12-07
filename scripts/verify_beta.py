@@ -50,7 +50,8 @@ def verify(binary):
         for name in ['LICENSE', 'SOURCE.md', 'THIRD_PARTY_NOTICES.md', 'PRIVACY.md',
                      'third-party/licenses/DualSubs-MIT.txt', 'third-party/licenses/CC-BY-SA-4.0.txt',
                      'third-party/licenses/VOCABULARY_DATA_LICENSE.md',
-                     'third-party/licenses/kokoro/Kokoro-Apache-2.0.txt',
+                     'third-party/licenses/kokoro/LICENSE-Kokoro.txt',
+                     'third-party/licenses/kokoro/NOTICE.md',
                      'third-party/licenses/kokoro/ONNX-Runtime-MIT.txt',
                      'third-party/licenses/kokoro/ONNX-Runtime-ThirdPartyNotices.txt',
                      'third-party/licenses/kokoro/Misaki-Apache-2.0.txt']:
@@ -58,12 +59,23 @@ def verify(binary):
                 raise ValueError('缺少许可或隐私材料：' + name)
         manifest = json.loads(archive.read('manifest.json'))
         allowed = {'https://*.netflix.com/*', 'https://*.youtube.com/*',
-                   'https://api.dictionaryapi.dev/*', 'https://api.datamuse.com/*'}
+                   'https://api.dictionaryapi.dev/*', 'https://api.datamuse.com/*',
+                   'https://modelscope.cn/*', 'https://cdn-lfs-cn-1.modelscope.cn/*',
+                   'https://hf-mirror.com/*', 'https://huggingface.co/*',
+                   'https://us.aws.cdn.hf.co/*', 'https://cdn-lfs.huggingface.co/*'}
         if set(manifest['permissions']) != {'storage', 'offscreen'} or set(manifest['host_permissions']) != allowed:
             raise ValueError('主机或扩展权限不符合当前 beta 发布范围。')
         expected_csp = "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; worker-src 'self';"
         speech_html = archive.read('src/speech/index.html').decode()
-        if "connect-src 'self' https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/ https://*.hf.co" not in speech_html:
+        speech_csp = ("connect-src 'self'"
+                      " https://modelscope.cn/models/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/342bdb72ac003fa6ea7de2526a2bcece78cd6575/"
+                      " https://hf-mirror.com/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/"
+                      " https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/"
+                      " https://cdn-lfs-cn-1.modelscope.cn"
+                      " https://us.aws.cdn.hf.co"
+                      " https://cdn-lfs.huggingface.co"
+                      )
+        if f'content="{speech_csp}"' not in speech_html:
             raise ValueError('语音下载 CSP 缺少固定仓库修订版或 CDN 路径。')
         if manifest['content_security_policy']['extension_pages'] != expected_csp:
             raise ValueError('扩展 CSP 与本地 ONNX Runtime 配置不匹配。')

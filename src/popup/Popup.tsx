@@ -8,44 +8,11 @@ export function Popup() {
   const { preferences: prefs, patch: savePreferences, error: preferencesError } = usePreferences();
   const [error, setError] = useState('');
   const [count, setCount] = useState(0);
-  const [translation, setTranslation] = useState<'checking' | 'ready' | 'creating' | 'unavailable' | 'unsupported' | 'failed'>('checking');
-  const [translationProgress, setTranslationProgress] = useState(0);
-  const translationController = useRef<AbortController>();
   useEffect(() => {
     sendMessage<{ count: number }>({type:'GET_VOCABULARY_COUNT'}).then(r => setCount(r.count)).catch(() => setError('词库数量暂时无法读取。'));
   }, []);
-  useEffect(() => {
-    const controller = new AbortController();
-    translationController.current = controller;
-    Promise.resolve().then(() => localTranslatorProvider.availability('en', 'zh')).then(
-      result => { if (!controller.signal.aborted) setTranslation(['available', 'downloadable', 'downloading'].includes(result) ? 'ready' : 'unavailable'); },
-      () => { if (!controller.signal.aborted) setTranslation('unavailable'); }
-    );
-    return () => controller.abort();
-  }, []);
   async function patch(next: Parameters<typeof savePreferences>[0]) {
     try { await savePreferences(next); setError(''); } catch { setError('设置未能保存，请重试。'); }
-  }
-  async function toggleTranslation(enabled: boolean) {
-    if (!enabled) {
-      await patch({ localTranslationEnabled: false });
-      return;
-    }
-    const signal = translationController.current?.signal;
-    if (!signal || signal.aborted) return;
-    setTranslation('creating');
-    try {
-      const translator = await localTranslatorProvider.create('en', 'zh', signal, value => {
-        if (!signal.aborted) setTranslationProgress(Math.round(value * 100));
-      });
-      translator.destroy();
-    } catch (cause) {
-      if (!signal.aborted) setTranslation(cause instanceof DOMException && cause.name === 'NotSupportedError' ? 'unsupported' : 'failed');
-      return;
-    }
-    if (signal.aborted) return;
-    await patch({ localTranslationEnabled: true });
-    if (!signal.aborted) setTranslation('ready');
   }
   return <main>
     <h1>Language Bee</h1>
@@ -59,13 +26,7 @@ export function Popup() {
         <option value="chinese">仅中文</option>
       </select>
     </label>
-    <label className="check"><input type="checkbox" checked={prefs.localTranslationEnabled} disabled={translation === 'creating' || (!prefs.localTranslationEnabled && translation !== 'ready')} onChange={e => void toggleTranslation(e.target.checked)}/> 自动翻译中文字幕</label>
-    <p className="hint" aria-live="polite">{translation === 'checking' ? '正在检查浏览器的本机翻译能力…' :
-      translation === 'unavailable' ? '当前浏览器无法提供英译中文的本机翻译。' :
-      translation === 'creating' ? `正在准备浏览器的英译中文模型（${translationProgress}%）…` :
-      translation === 'unsupported' ? '浏览器无法创建英译中文翻译器，可能已达到翻译服务上限。关闭其他使用本机翻译的页面后，重新打开此菜单再试。' :
-      translation === 'failed' ? '浏览器未能准备本机翻译。请重新打开此菜单再试。' :
-      '实验性本机翻译。缺少中文轨道时，可在逐字稿中尝试准备整集中文。'}</p>
+    {import.meta.env.FEATURE_AUTO_TRANSLATE && <TranslationSetting enabled={prefs.localTranslationEnabled ?? false} patch={patch} />}
     <label htmlFor="subtitle-font-size">字幕字号 <output htmlFor="subtitle-font-size">{prefs.fontSize} px</output>
       <input id="subtitle-font-size" type="range" min="18" max="38" value={prefs.fontSize} onChange={e => patch({fontSize:Number(e.target.value)})}/>
     </label>
@@ -96,4 +57,52 @@ export function Popup() {
     </details>
     <div className="hint shortcuts">Alt+←/→ 切换句子 · Alt+R 重听<br/>Alt+Space 播放 / 暂停</div>
   </main>;
+}
+
+function TranslationSetting({ enabled, patch }: {
+  enabled: boolean;
+  patch: (next: { localTranslationEnabled: boolean }) => Promise<void>;
+}) {
+  const [translation, setTranslation] = useState<'checking' | 'ready' | 'creating' | 'unavailable' | 'unsupported' | 'failed'>('checking');
+  const [translationProgress, setTranslationProgress] = useState(0);
+  const translationController = useRef<AbortController>();
+  useEffect(() => {
+    const controller = new AbortController();
+    translationController.current = controller;
+    Promise.resolve().then(() => localTranslatorProvider.availability('en', 'zh')).then(
+      result => { if (!controller.signal.aborted) setTranslation(['available', 'downloadable', 'downloading'].includes(result) ? 'ready' : 'unavailable'); },
+      () => { if (!controller.signal.aborted) setTranslation('unavailable'); }
+    );
+    return () => controller.abort();
+  }, []);
+  async function toggleTranslation(enabled: boolean) {
+    if (!enabled) {
+      await patch({ localTranslationEnabled: false });
+      return;
+    }
+    const signal = translationController.current?.signal;
+    if (!signal || signal.aborted) return;
+    setTranslation('creating');
+    try {
+      const translator = await localTranslatorProvider.create('en', 'zh', signal, value => {
+        if (!signal.aborted) setTranslationProgress(Math.round(value * 100));
+      });
+      translator.destroy();
+    } catch (cause) {
+      if (!signal.aborted) setTranslation(cause instanceof DOMException && cause.name === 'NotSupportedError' ? 'unsupported' : 'failed');
+      return;
+    }
+    if (signal.aborted) return;
+    await patch({ localTranslationEnabled: true });
+    if (!signal.aborted) setTranslation('ready');
+  }
+  return <>
+    <label className="check"><input type="checkbox" checked={enabled} disabled={translation === 'creating' || (!enabled && translation !== 'ready')} onChange={e => void toggleTranslation(e.target.checked)}/> 自动翻译中文字幕</label>
+    <p className="hint" aria-live="polite">{translation === 'checking' ? '正在检查浏览器的本机翻译能力…' :
+      translation === 'unavailable' ? '当前浏览器无法提供英译中文的本机翻译。' :
+      translation === 'creating' ? `正在准备浏览器的英译中文模型（${translationProgress}%）…` :
+      translation === 'unsupported' ? '浏览器无法创建英译中文翻译器，可能已达到翻译服务上限。关闭其他使用本机翻译的页面后，重新打开此菜单再试。' :
+      translation === 'failed' ? '浏览器未能准备本机翻译。请重新打开此菜单再试。' :
+      '实验性本机翻译。缺少中文轨道时，可在逐字稿中尝试准备整集中文。'}</p>
+  </>;
 }

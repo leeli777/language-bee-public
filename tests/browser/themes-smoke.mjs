@@ -12,7 +12,8 @@ try {
   await page.goto(origin + '/tests/browser/index.html');
   await page.getByRole('button', { name: '创建测试条目', exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  for (const name of ['允许在线词典补充', '自动翻译中文字幕（本机）']) assert.equal(await page.getByLabel(name, { exact: true }).isChecked(), false);
+  assert.equal(await page.getByLabel('允许在线词典补充', { exact: true }).isChecked(), false);
+  assert.equal(await page.getByLabel('自动翻译中文字幕（本机）', { exact: true }).count(), 0);
   assert.equal(await page.getByLabel('允许本机英语发音', { exact: true }).isChecked(), true);
   assert.equal(await page.getByLabel('英语音色').inputValue(), 'af_heart');
   assert.equal(await page.locator('html').getAttribute('data-lb-theme'), 'honey');

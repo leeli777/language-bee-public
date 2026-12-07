@@ -30,7 +30,7 @@ try {
   const prefs = await page.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_PREFERENCES' }));
   assert.equal(prefs.preferences.netflixEnabled, false);
   assert.equal(prefs.preferences.onlineDictionaryEnabled, false);
-  assert.equal(prefs.preferences.localTranslationEnabled, false);
+  assert.equal(Object.hasOwn(prefs.preferences, 'localTranslationEnabled'), false);
   assert.equal(prefs.preferences.theme, 'honey');
   await page.evaluate(() => chrome.runtime.sendMessage({ type: 'SET_PREFERENCES', payload: { playbackSpeed: 1.5 } }));
   result.checks.localhostPermissions = await page.evaluate(async () => ({
@@ -39,24 +39,27 @@ try {
   }));
   assert.deepEqual(result.checks.localhostPermissions, { speech: false, unrelated: false });
   result.checks.installAndDefaults = true;
-  await page.evaluate(() => chrome.runtime.sendMessage({ type: 'SET_PREFERENCES', payload: { netflixEnabled: true } }));
-  await context.route('https://www.netflix.com/browse', route => route.fulfill({
+  await context.route('https://www.netflix.com/**', route => route.fulfill({
     contentType: 'text/html',
     body: `<!doctype html><title>Netflix SPA fixture</title><button>Enter watch</button>
       <script>
         const track = { trackId: 'fixture-english', bcp47: 'en-US', trackType: 'PRIMARY', isSelected: true,
           url: 'https://fixture.nflxvideo.net/english.vtt' };
-        const player = { getMovieId: () => '100', getTimedTextTrackList: () => [track] };
+        const chinese = { trackId: 'fixture-chinese', bcp47: 'zh-Hans', trackType: 'PRIMARY',
+          url: 'https://fixture.nflxvideo.net/chinese.vtt' };
+        const player = { getMovieId: () => '100', getTimedTextTrackList: () => [track, chinese] };
         window.netflix = { appContext: { state: { playerApp: { getAPI: () => ({ videoPlayer: {
           getAllPlayerSessionIds: () => ['fixture'], getVideoPlayerBySessionId: () => player
         } }) } } } };
-        document.querySelector('button').onclick = () => {
-          history.pushState({}, '', '/watch/100');
+        const showPlayer = () => {
+          if (location.pathname === '/browse') history.pushState({}, '', '/watch/100');
           const video = document.body.appendChild(document.createElement('video'));
           Object.defineProperty(video, 'duration', { value: 20 });
           video.currentTime = 2;
           setInterval(() => video.dispatchEvent(new Event('timeupdate')), 100);
         };
+        document.querySelector('button').onclick = showPlayer;
+        if (location.pathname === '/watch/100') showPlayer();
       </script>`
   }));
   await context.route('https://fixture.nflxvideo.net/english.vtt', route => route.fulfill({
@@ -64,16 +67,41 @@ try {
     contentType: 'text/vtt',
     body: 'WEBVTT\n\n00:00:01.000 --> 00:00:05.000\nCaption after browse.\n'
   }));
+  await context.route('https://fixture.nflxvideo.net/chinese.vtt', route => route.fulfill({
+    headers: { 'access-control-allow-origin': '*' },
+    contentType: 'text/vtt',
+    body: 'WEBVTT\n\n00:00:01.000 --> 00:00:05.000\nNetflix 原生中文字幕\n'
+  }));
   const netflix = await context.newPage();
-  const earlyAdapter = netflix.waitForEvent('console', { predicate: message =>
-    message.text().includes('Injected Netflix interceptor') });
-  await netflix.goto('https://www.netflix.com/browse');
-  await earlyAdapter;
+  await netflix.goto('https://www.netflix.com/watch/100');
+  await netflix.locator('video').waitFor({ state: 'attached' });
+  // Observe past the video discovery polling interval.
+  await netflix.waitForTimeout(700);
+  assert.equal(await netflix.locator('#language-bee-root').count(), 0);
+  const netflixPopup = await context.newPage();
+  await netflixPopup.goto(`chrome-extension://${id}/src/popup/index.html`);
+  await netflixPopup.getByText('站点开关', { exact: true }).click();
+  assert.equal(await netflixPopup.getByLabel('在 Netflix 启用').isChecked(), false);
+  const interceptorInstalled = () => netflix.waitForEvent('console', { predicate: message =>
+    message.text().includes('DualSubs [MainWorld]: Interceptors installed for Netflix') });
+  await netflixPopup.getByLabel('在 Netflix 启用').click();
+  await netflixPopup.waitForFunction(async () =>
+    (await chrome.storage.local.get('language_bee_preferences')).language_bee_preferences?.netflixEnabled);
+  await Promise.all([interceptorInstalled(), netflix.reload()]);
+  const netflixToggle = netflix.getByRole('button', { name: '逐字稿（Transcript）', exact: true });
+  await netflixToggle.waitFor();
+  await netflixToggle.click();
+  await netflix.locator('.lb-transcript-row').filter({ hasText: 'Caption after browse.' }).waitFor();
+  result.checks.netflixDefaultOffAndColdWatchAfterPopupOptIn = true;
+  await netflixPopup.close();
+  await Promise.all([interceptorInstalled(), netflix.goto('https://www.netflix.com/browse')]);
   assert.equal(await netflix.locator('#language-bee-root').count(), 0);
   await netflix.getByRole('button', { name: 'Enter watch' }).click();
   await netflix.locator('.lb-primary').filter({ hasText: 'Caption after browse.' }).waitFor();
+  await netflix.locator('.lb-secondary').filter({ hasText: 'Netflix 原生中文字幕' }).waitFor();
   result.checks.netflixBrowseToWatch = true;
-  await netflix.close();
+  result.checks.netflixNativeChineseCaptions = true;
+  await netflix.waitForFunction(() => document.documentElement.hasAttribute('data-language-bee-captions'));
   learningRequests.length = 0;
   let releaseOld, oldRequested;
   const oldSeen = new Promise(resolve => { oldRequested = resolve; });
@@ -81,7 +109,8 @@ try {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/timedtext') {
       if (url.searchParams.has('hold')) { oldRequested(); await new Promise(resolve => { releaseOld = resolve; }); }
-      const text = url.searchParams.get('v') === 'A' ? 'Synthetic old caption.' : 'What does this word mean?';
+      const text = url.searchParams.has('tlang') ? '机器字幕' : url.searchParams.get('lang') === 'zh-Hans' ? '原生中文字幕'
+        : url.searchParams.get('v') === 'A' ? 'Synthetic old caption.' : 'What does this word mean?';
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ events: [{ tStartMs: 10000, dDurationMs: 4000, segs: [{ utf8: text }] }] }) });
     }
     return route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>Synthetic regression</title>
@@ -116,15 +145,30 @@ try {
   await watching.waitForFunction(() => document.querySelector('video').playbackRate === .75);
   result.checks.nativeSpeedPreservedAndExplicitChangeApplied = true;
   const prefsPopup = await context.newPage();
-  await prefsPopup.addInitScript(() => { Object.defineProperty(globalThis, 'Translator', { value: undefined, configurable: true }); });
   await prefsPopup.goto(`chrome-extension://${id}/src/popup/index.html`);
-  await prefsPopup.getByText('当前浏览器无法提供英译中文的本机翻译。').waitFor();
-  assert.equal(await prefsPopup.getByLabel('自动翻译中文字幕', { exact: true }).isDisabled(), true);
-  result.checks.missingTranslatorDisablesPopupEntry = true;
+  await prefsPopup.getByRole('heading', { name: '字幕显示' }).waitFor();
+  assert.equal(await prefsPopup.getByLabel('自动翻译中文字幕', { exact: true }).count(), 0);
+  assert.equal(await prefsPopup.getByRole('option', { name: '仅中文' }).count(), 1);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  assert.equal(await page.getByLabel('自动翻译中文字幕（本机）', { exact: true }).count(), 0);
+  assert.equal(await page.getByText('本机字幕翻译', { exact: true }).count(), 0);
+  await page.getByRole('button', { name: '词库', exact: true }).click();
+  result.checks.autoTranslationEntriesExcluded = true;
   await prefsPopup.close();
   await page.evaluate(() => chrome.runtime.sendMessage({ type: 'SET_PREFERENCES', payload: { localTranslationEnabled: true } }));
   const opted = (await page.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_PREFERENCES' }))).preferences;
-  assert.equal(opted.localTranslationEnabled, true);
+  assert.equal(Object.hasOwn(opted, 'localTranslationEnabled'), false);
+  await watching.evaluate(() => fetch('/api/timedtext?v=B&lang=en&tlang=zh-Hans'));
+  await watching.getByRole('button', { name: '逐字稿（Transcript）', exact: true }).click();
+  await watching.locator('.lb-transcript-row').filter({ hasText: 'What does this word mean?' }).waitFor();
+  assert.equal(await watching.getByText('机器字幕', { exact: true }).count(), 0);
+  assert.equal(await watching.getByRole('button', { name: /准备整集中文/ }).count(), 0);
+  await watching.getByRole('button', { name: '逐字稿（Transcript）', exact: true }).click();
+  await watching.evaluate(() => fetch('/api/timedtext?v=B&lang=zh-Hans'));
+  await watching.locator('.lb-secondary').filter({ hasText: '原生中文字幕' }).waitFor();
+  await watching.evaluate(() => fetch('/api/timedtext?v=B&lang=en&tlang=zh-Hans'));
+  assert.equal(await watching.getByText('机器字幕', { exact: true }).count(), 0);
+  result.checks.nativeChineseCaptions = true;
   assert.equal(opted.onlineDictionaryEnabled, false);
   await watching.locator('.lb-primary').getByRole('button', { name: 'What', exact: true }).click();
   await watching.locator('.lb-lookup-card').filter({ hasText: 'Asks about a thing or information' }).waitFor();
@@ -134,7 +178,7 @@ try {
   await page.getByRole('article', { name: '词条：what', exact: true }).waitFor();
   delete result.checks.lookupSaveDiagnostics;
   assert.deepEqual(learningRequests, []);
-  result.checks.lookupWithOnlyLocalTranslationEnabled = { externalRequests: 0, onlineDictionaryEnabled: false };
+  result.checks.lookupWithLegacyTranslationPreference = { externalRequests: 0, onlineDictionaryEnabled: false };
   result.checks.offlineWhatLookupAndSave = true;
   await page.getByRole('button', { name: '开始复习（1）', exact: true }).click();
   await page.getByRole('button', { name: '显示答案', exact: true }).click();
@@ -149,8 +193,37 @@ try {
   assert.deepEqual(learningRequests, []);
   result.checks.firstUseConsentCanBeCancelled = true;
   result.checks.offlineLookupSaveAndGrade = true;
-  await watching.close();
 
+  const contextErrors = [];
+  const recordInvalidation = message => {
+    if (message.includes('Extension context invalidated')) contextErrors.push(message);
+  };
+  for (const videoPage of [watching, netflix]) {
+    const stalePage = await context.newCDPSession(videoPage);
+    stalePage.on('Runtime.exceptionThrown', ({ exceptionDetails }) =>
+      recordInvalidation(exceptionDetails.exception?.description ?? exceptionDetails.text));
+    stalePage.on('Log.entryAdded', ({ entry }) => recordInvalidation(entry.text));
+    stalePage.on('Runtime.consoleAPICalled', ({ args }) =>
+      args.forEach(arg => recordInvalidation(String(arg.description ?? arg.value ?? ''))));
+    await stalePage.send('Runtime.enable');
+    await stalePage.send('Log.enable');
+  }
+  await session.send('Extensions.uninstall', { id });
+  for (const videoPage of [watching, netflix]) {
+    await videoPage.locator('#language-bee-root').waitFor({ state: 'detached' });
+    assert.equal(await videoPage.locator('[data-language-bee-captions], [data-language-bee-practice], #language-bee-hide-native-captions').count(), 0);
+    await videoPage.evaluate(() => window.dispatchEvent(new Event('fullscreenchange')));
+    assert.equal(await videoPage.locator('#language-bee-root').count(), 0);
+    await videoPage.close();
+  }
+  assert.deepEqual(contextErrors, []);
+  result.checks.extensionUnloadRemovesOverlayAndRestoresCaptions = true;
+  const reloaded = await session.send('Extensions.loadUnpacked', { path: resolve(process.env.EXTENSION_DIR || 'dist') });
+  assert.equal(reloaded.id, id);
+  page = await context.newPage();
+  await page.goto(`chrome-extension://${id}/src/vocabulary/index.html`);
+
+  await page.getByRole('heading', { name: '还没有收藏词条', exact: true }).waitFor();
   const seed = await page.evaluate(async () => {
     const db = await new Promise((resolve, reject) => { const r = indexedDB.open('language-bee'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
     const tx = db.transaction('vocabulary','readwrite'), store = tx.objectStore('vocabulary'); store.clear();

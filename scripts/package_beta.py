@@ -1,6 +1,7 @@
 """Build a clean store-format ZIP and matching corresponding-source ZIP; never publish."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import zipfile
@@ -30,7 +31,8 @@ def package(root=ROOT):
     dirty = bool(subprocess.check_output(['git', 'status', '--porcelain', '--untracked-files=normal'], cwd=root, text=True))
     if dirty:
         raise ValueError('工作区有未提交改动；请先验证并提交，再生成可追溯的商店发布包。')
-    subprocess.run(['npm', 'run', 'build'], cwd=root, check=True)
+    subprocess.run(['npm', 'run', 'build'], cwd=root, check=True,
+                   env={**os.environ, 'FEATURE_AUTO_TRANSLATE': '0'})
     manifest = json.loads((root / 'dist/manifest.json').read_text())
     metadata = json.loads((root / 'package.json').read_text())
     version = metadata['version']

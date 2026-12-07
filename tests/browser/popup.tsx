@@ -6,7 +6,7 @@ import '../../src/popup/styles.css';
 // Independent local fixture. Settings and entry counts are synthetic.
 const prefs = { ...DEFAULT_PREFERENCES, ...JSON.parse(localStorage.getItem('fixture_preferences') || '{}') };
 const listeners = new Set<(changes: object, area: string) => void>();
-Object.defineProperty(window, 'chrome', { configurable: true, value: { runtime: {
+Object.defineProperty(window, 'chrome', { configurable: true, value: { runtime: { id: 'bee-fixture',
   getManifest: () => ({ version: '0.3.0.1', version_name: '0.3.0-beta.1' }), openOptionsPage: () => {},
   sendMessage(message: Message, callback: (value: unknown) => void) {
     if (message.type === 'GET_PREFERENCES') callback({ preferences: { ...prefs } });

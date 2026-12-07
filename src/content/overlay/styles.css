@@ -100,17 +100,6 @@
 .lb-word { all: unset; cursor: pointer; border-radius: 4px; }
 .lb-word:hover { background: rgba(255,255,255,.18); }
 .lb-word:focus-visible { outline: 2px solid #9ac7ff; outline-offset: 2px; }
-.lb-word-likely {
-  color: #b9dcff !important;
-  text-decoration: underline dotted rgba(185,220,255,.72);
-  text-underline-offset: 4px;
-}
-.lb-word-marked {
-  color: #78b9ff !important;
-  background: rgba(75,145,230,.20) !important;
-  text-decoration: underline solid rgba(120,185,255,.85);
-  text-underline-offset: 4px;
-}
 .lb-card {
   position: fixed;
   left: 50%;
@@ -167,6 +156,17 @@
 .lb-transcript-tools { display: flex; gap: 6px; flex-wrap: wrap; font-size: 12px; }
 .lb-lookup-card { z-index: 5; }
 
+.lb-word.lb-word-likely {
+  color: #b9dcff !important;
+  text-decoration: underline dotted rgba(185,220,255,.72);
+  text-underline-offset: 4px;
+}
+.lb-word.lb-word-marked {
+  color: #78b9ff !important;
+  background: rgba(75,145,230,.20) !important;
+  text-decoration: underline solid rgba(120,185,255,.85);
+  text-underline-offset: 4px;
+}
 .lb-transcript .lb-word-likely { color: var(--lb-link) !important; }
 .lb-transcript .lb-word-marked { color: var(--lb-accent) !important; background: var(--lb-subtle) !important; }
 .lb-phrase-tokens button[aria-pressed=true] { color: var(--lb-on-accent); }

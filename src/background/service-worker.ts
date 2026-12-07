@@ -40,7 +40,7 @@ async function allowedPreferences(sender: chrome.runtime.MessageSender) {
   const prefs = await getPreferences();
   try {
     const host = new URL(sender.url ?? '').hostname;
-    if (/(^|\.)youtube\.com$/.test(host) && !siteEnabled(prefs, 'youtube') || /(^|\.)netflix\.com$/.test(host) && !siteEnabled(prefs, 'netflix')) return { ...prefs, onlineDictionaryEnabled: false, localTranslationEnabled: false };
+    if (/(^|\.)youtube\.com$/.test(host) && !siteEnabled(prefs, 'youtube') || /(^|\.)netflix\.com$/.test(host) && !siteEnabled(prefs, 'netflix')) return { ...prefs, onlineDictionaryEnabled: false, ...(import.meta.env.FEATURE_AUTO_TRANSLATE && { localTranslationEnabled: false }) };
   } catch { /* Extension pages do not have a platform origin. */ }
   return prefs;
 }

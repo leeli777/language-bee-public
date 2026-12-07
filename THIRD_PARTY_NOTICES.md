@@ -56,7 +56,7 @@ The retained notice is in `third-party/licenses/VOCABULARY_DATA_LICENSE.md`.
 
 ## Kokoro-82M v1.0 local voice
 
-Kokoro is released by hexgrad under Apache-2.0. The unmodified 8-bit ONNX export, tokenizer and selectable English voices are from [onnx-community/Kokoro-82M-v1.0-ONNX, revision 1939ad2](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/tree/1939ad2a8e416c0acfeecc08a694d14ef25f2231). The application uses the ONNX model's token and style input format directly and packages the tokenizer in `public/kokoro/`. It downloads the model and individual voice files on demand. The license is included in `third-party/licenses/kokoro/Kokoro-Apache-2.0.txt`.
+Kokoro is released by hexgrad under Apache-2.0. The unmodified 8-bit ONNX export, tokenizer and selectable English voices are from [onnx-community/Kokoro-82M-v1.0-ONNX, revision 1939ad2](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/tree/1939ad2a8e416c0acfeecc08a694d14ef25f2231). The application uses the ONNX model's token and style input format directly and packages the tokenizer in `public/kokoro/`. It downloads the model and individual voice files on demand from Hugging Face, with ModelScope revision `342bdb72ac003fa6ea7de2526a2bcece78cd6575` and hf-mirror as fallbacks in that order. All sources use the same pinned file sizes and SHA-256 digests. The license and attribution are included in `third-party/licenses/kokoro/LICENSE-Kokoro.txt` and `third-party/licenses/kokoro/NOTICE.md`.
 
 Microsoft ONNX Runtime Web 1.22.0 (MIT) provides the CPU WebAssembly runtime. Its [versioned source](https://github.com/microsoft/onnxruntime/tree/v1.22.0) corresponds to the npm dependency. The MIT license and upstream dependency notices are included in `third-party/licenses/kokoro/`.
 

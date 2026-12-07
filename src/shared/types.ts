@@ -69,7 +69,7 @@ export interface VocabularyEntry {
 export interface UserPreferences {
   theme: Theme;
   onlineDictionaryEnabled: boolean;
-  localTranslationEnabled: boolean;
+  localTranslationEnabled?: boolean;
   dictionarySpeechEnabled: boolean;
   speechVoice: SpeechVoice;
   setupComplete: boolean;
@@ -90,7 +90,7 @@ export interface UserPreferences {
 export const DEFAULT_PREFERENCES: UserPreferences = {
   theme: 'honey',
   onlineDictionaryEnabled: false,
-  localTranslationEnabled: false,
+  ...(import.meta.env.FEATURE_AUTO_TRANSLATE && { localTranslationEnabled: false }),
   dictionarySpeechEnabled: true,
   speechVoice: 'af_heart',
   setupComplete: false,

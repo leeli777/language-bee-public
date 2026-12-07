@@ -14,7 +14,7 @@ The vocabulary interface uses Chinese action labels, separates current-round pro
 
 The current repair candidate is `beta.16` (Chrome manifest `0.3.0.16`). Distribution and release remain paused pending the [beta.16 verification gates](docs/validation/beta16/README.md). Start with the offline [installation, update, privacy and recovery guide](docs/BETA_START.html). The store-format ZIP contains `manifest.json` at the ZIP root. The matching source ZIP includes the internal installation guide and source build instructions. End users do not need Node or a build step. Netflix remains experimental pending this candidate's real-page checks.
 
-Settings provide three built-in skins (default **蜂蜜夜读**, plus **纸张日光** and **森林静读**) through shared semantic colors. Online dictionary and on-device subtitle translation start disabled. Kokoro pronunciation asks for one confirmation before downloading the model and selected voice, then plays automatically. Cached voices work offline. English-only mode never requests subtitle translation. Full JSON backups are validated before download and split at the existing 10 MB / 10,000-entry per-file limits; restore every part. CSV formula prefixes are neutralized and Anki HTML is escaped; neither replaces canonical JSON backups. See the [original audit](docs/RELEASE_READINESS_REVIEW-2026-10-29.md) for the issues that motivated these changes.
+Settings provide three built-in skins (default **蜂蜜夜读**, plus **纸张日光** and **森林静读**) through shared semantic colors. Online dictionary lookup starts disabled. Kokoro pronunciation asks for one confirmation before downloading the model and selected voice, then plays automatically. Cached voices work offline. Full JSON backups are validated before download and split at the existing 10 MB / 10,000-entry per-file limits; restore every part. CSV formula prefixes are neutralized and Anki HTML is escaped; neither replaces canonical JSON backups. See the [original audit](docs/RELEASE_READINESS_REVIEW-2026-10-29.md) for the issues that motivated these changes.
 
 Developers use Node 24 LTS (`npm ci`), `npm test`, `npm run build`, `npm run typecheck:browser`, `npm run test:python` and `npm run test:browser` (first `npx playwright install chromium` on CI/Linux). `npm run package:beta` rebuilds and creates a local store-format ZIP and matching source ZIP; it does not publish. License and build details are in [SOURCE.md](SOURCE.md).
 
@@ -70,9 +70,9 @@ Documentation: [index](docs/README.md).
 
 ## Network requests and privacy
 
-Vocabulary data, review state, and preferences stay local in the browser. See the [privacy notes](docs/PRIVACY.md) for platform caption requests, optional dictionary lookups, user-opened links, local translation and pronunciation model downloads.
+Vocabulary data, review state, and preferences stay local in the browser. See the [privacy notes](docs/PRIVACY.md) for platform caption requests, optional dictionary lookups, user-opened links, and pronunciation model downloads.
 
-Netflix and YouTube use available native caption tracks. When no Chinese track is available, optional whole-episode translation uses Chrome Translator in the viewing page.
+Netflix and YouTube use available native caption tracks. The default build uses only native tracks. For local development, run `FEATURE_AUTO_TRANSLATE=1 npm run build` to enable the optional Chrome Translator integration.
 
 ## Install from source
 

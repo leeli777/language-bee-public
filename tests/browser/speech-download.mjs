@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 
 const profile = await mkdtemp(join(tmpdir(), 'language-bee-speech-'));
 const extension = resolve(process.env.EXTENSION_DIR || 'dist');
-let context, browser, page, id, speak;
+let context, browser, page, id, speak, network;
 const checks = {};
 const resource = { sampleIntervalMs: 250, peakChromeProcessRssKiB: 0, peakRendererRssKiB: 0, samples: 0 };
 const run = promisify(execFile);
@@ -51,6 +51,7 @@ async function observeSpeechNetwork() {
   assert.ok(target, 'Speech offscreen document was created');
   const { sessionId } = await browser.send('Target.attachToTarget', { targetId: target.targetId, flatten: false });
   const requests = [];
+  const responses = [];
   const pending = new Map();
   let sequence = 0;
   browser.on('Target.receivedMessageFromTarget', event => {
@@ -58,6 +59,10 @@ async function observeSpeechNetwork() {
     const message = JSON.parse(event.message);
     if (message.method === 'Network.requestWillBeSent' && message.params.request.url.startsWith('https:')) {
       requests.push(new URL(message.params.request.url).hostname);
+    }
+    if (message.method === 'Network.responseReceived' && message.params.response.url.startsWith('https:')) {
+      const { url, status } = message.params.response;
+      responses.push({ host: new URL(url).hostname, status });
     }
     const complete = pending.get(message.id);
     if (complete) {
@@ -80,7 +85,7 @@ async function observeSpeechNetwork() {
     const create = URL.createObjectURL.bind(URL);
     URL.createObjectURL = blob => { if (blob.type === 'audio/wav') globalThis.__beeWave = blob; return create(blob); };
   })()`);
-  return { requests, evaluate, block: blocked => send('Network.setBlockedURLs', { urls: blocked ? ['https://*'] : [] }) };
+  return { requests, responses, evaluate, block: blocked => send('Network.setBlockedURLs', { urls: blocked ? ['https://*'] : [] }) };
 }
 
 async function cacheSizes() {
@@ -111,7 +116,7 @@ async function played(control = speak) {
       else resolve();
     }
     function check() {
-      if (button.parentElement.querySelector('button:nth-of-type(1)')?.textContent === '重试' || [...button.parentElement.querySelectorAll('button')].some(node => node.textContent === '重试')) finish(new Error(button.parentElement.textContent));
+      if (button.getAttribute('aria-pressed') === 'false' && [...button.parentElement.querySelectorAll('button')].some(node => ['重试', 'Retry'].includes(node.textContent))) finish(new Error(button.parentElement.textContent));
       else if (button.getAttribute('aria-pressed') === 'false') finish();
     }
     observer.observe(button.parentElement, { attributes: true, childList: true, subtree: true });
@@ -129,6 +134,7 @@ async function wave(network, voice, kind) {
   const bytes = Buffer.from(data ?? '', 'base64');
   assert.equal(bytes.toString('ascii', 0, 4), 'RIFF');
   assert.ok(bytes.length > 44);
+  assert.ok(bytes.subarray(44).some(byte => byte !== 0), 'WAV contains non-silent PCM');
   if (process.env.AUDITION_DIR) {
     await mkdir(process.env.AUDITION_DIR, { recursive: true });
     await writeFile(join(process.env.AUDITION_DIR, voice + '-' + kind + '.wav'), bytes);
@@ -155,23 +161,29 @@ async function longSentence(voice) {
 try {
   await launch();
   const version = context.browser().version();
-  assert.equal(await page.evaluate(() => chrome.permissions.contains({ origins: ['https://huggingface.co/*'] })), false);
-  checks.noHuggingFaceHostGrant = true;
+  const modelOrigins = ['modelscope.cn', 'cdn-lfs-cn-1.modelscope.cn', 'hf-mirror.com',
+    'huggingface.co', 'us.aws.cdn.hf.co', 'cdn-lfs.huggingface.co'].map(host => `https://${host}/*`);
+  assert.equal(await page.evaluate(origins => chrome.permissions.contains({ origins }), modelOrigins), true);
+  checks.downloadHostGrants = true;
   await speak.click();
   const confirm = page.getByRole('button', { name: '确认下载', exact: true });
   await confirm.waitFor();
   assert.deepEqual(await cacheSizes(), []);
   checks.firstClickShowsConsentWithEmptyCache = true;
 
-  const network = await observeSpeechNetwork();
+  network = await observeSpeechNetwork();
   startSampling();
   await network.block(true);
   await confirm.click();
-  const retry = page.getByRole('button', { name: '重试', exact: true });
+  const failure = page.getByRole('status').filter({ hasText: /请开启 VPN 全局模式|Switch your VPN to global mode/ });
+  const retry = failure.getByRole('button', { name: /^(重试|Retry)$/ });
   await retry.waitFor();
+  checks.allSourcesFailedHint = await failure.innerText();
   checks.confirmationStartsDownloadAndFailureShowsRetry = true;
 
   await network.block(false);
+  network.requests.length = 0;
+  network.responses.length = 0;
   await retry.click();
   await page.getByRole('progressbar', { name: '下载语音模型' }).waitFor({ timeout: 15_000 });
   checks.retryShowsDownloadProgress = true;
@@ -180,7 +192,7 @@ try {
   checks.settingsRemainInteractive = true;
   await played();
   assert.deepEqual(await cacheSizes(), [92361116, 522240]);
-  assert.ok(network.requests.includes('huggingface.co'));
+  assert.equal(network.requests[0], 'huggingface.co');
   checks.originalWordAutomaticallyPlayed = true;
 
   const auditions = { af_heart: { wordSeconds: await wave(network, 'af_heart', 'word') } };
@@ -202,6 +214,36 @@ try {
     auditions[voice].sentenceSeconds = await wave(network, voice, 'sentence');
   }
   checks.allFourVoicesPlayAndOnlySelectedVoiceDownloads = true;
+
+
+  const hashes = await page.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('language-bee-kokoro');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const store = db.transaction('assets').objectStore('assets');
+      const read = request => new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const [keys, blobs] = await Promise.all([read(store.getAllKeys()), read(store.getAll())]);
+      return Promise.all(blobs.map(async (blob, index) => ({
+        expected: keys[index],
+        actual: Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())),
+          byte => byte.toString(16).padStart(2, '0')).join('')
+      })));
+    } finally { db.close(); }
+  });
+  assert.equal(hashes.length, 5);
+  for (const { expected, actual } of hashes) assert.equal(actual, expected);
+  checks.finalDownloadResponses = network.responses;
+  checks.verifiedCacheHashes = hashes.map(item => item.actual);
+  assert.equal(network.responses.length, 5);
+  assert.ok(network.responses.every(({ host, status }) =>
+    status === 200 && ['huggingface.co', 'us.aws.cdn.hf.co', 'cdn-lfs.huggingface.co'].includes(host)));
+  assert.ok(!network.requests.some(host => ['modelscope.cn', 'hf-mirror.com'].includes(host)), 'Hugging Face serves all five files without fallback');
 
   await context.close();
   await launch();
@@ -230,7 +272,7 @@ try {
   checks.idleOffscreenCloses = true;
   console.log(JSON.stringify({ chrome: version, checks, auditions, resource }, null, 2));
 } catch (error) {
-  console.error(JSON.stringify({ checks, resource }));
+  console.error(JSON.stringify({ checks, resource, requests: network?.requests, responses: network?.responses }));
   throw error;
 } finally {
   stopSampling();

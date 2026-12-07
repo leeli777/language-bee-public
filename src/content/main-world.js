@@ -378,7 +378,6 @@
           };
 
           // Only send to the PRIMARY capture language (the one Netflix is displaying)
-          // The other language will get translated by SubtitleController
           if (!capturedCues.has(primaryCaptureLanguage)) {
             capturedCues.set(primaryCaptureLanguage, []);
           }
@@ -517,7 +516,7 @@
           if (stillCurrent()) {
             const isPrimary = enableLiveMode(requestedLang, track, player);
             reply({ cues: isPrimary ? capturedCues.get(requestedLang) ?? [] : [],
-              mode: isPrimary ? 'live' : 'needs-translation' });
+              mode: isPrimary ? 'live' : 'none' });
           }
         } else reply({ mode: 'none', cues: [] });
       } catch { reply({ mode: 'error', cues: [] }); }

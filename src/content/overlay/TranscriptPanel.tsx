@@ -1,22 +1,49 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { withExtensionContext } from '@/shared/extension-context';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import type { Platform, UserPreferences, VocabContext, SubtitleCue } from '@/shared/types';
 import type { SubtitleController } from '../subtitle-controller';
 import { latestStartedRow, searchTranscript, type TranscriptRow } from '../transcript';
 import type { PhraseSelection } from '@/vocabulary/phrases';
 import { InteractiveText } from './InteractiveText';
-import { useVocabularyMarks } from './useVocabularyMarks';
+import { EMPTY_MARKS, wordHighlight, type VocabularyMarks } from './vocabularyHighlight';
+import type { VocabularyProfile } from '@/vocabulary/assessment';
 import { sendMessage } from '@/shared/messages';
 import { normalizeWord } from '@/shared/words';
 import { phraseKey } from '@/vocabulary/phrases';
 import { cueBelongsToPage } from '../cue-source';
 import type { LookupRequest } from './SubtitleOverlay';
 
+const TranscriptWords = memo(function TranscriptWords({ row, phraseMarks, vocabulary, highlightProfile, onLookup, onMark }: {
+  row: TranscriptRow;
+  phraseMarks: boolean;
+  vocabulary: VocabularyMarks;
+  highlightProfile?: VocabularyProfile;
+  onLookup: (row: TranscriptRow, text: string, kind: 'word' | 'phrase', anchor: HTMLButtonElement) => void;
+  onMark: (text: string, kind: 'word' | 'phrase', row: TranscriptRow) => void;
+}) {
+  return <InteractiveText text={row.text} marks={phraseMarks}
+    isMarked={phrase => isMarked(vocabulary, phraseKey(phrase))}
+    onPhrase={(phrase, anchor) => onLookup(row, phrase.phrase, 'phrase', anchor)}
+    onMarkPhrase={phrase => onMark(phrase.phrase, 'phrase', row)}
+    renderWord={(token, index) => <button key={index}
+      {...wordHighlight(token, index, vocabulary, highlightProfile)}
+      onClick={event => { event.stopPropagation(); onLookup(row, token, 'word', event.currentTarget); }}
+      onContextMenu={event => { event.preventDefault(); event.stopPropagation(); onMark(normalizeWord(token), 'word', row); }}>{token}</button>} />;
+});
+
+function isMarked(vocabulary: VocabularyMarks, key: string) {
+  return !!vocabulary[key] && vocabulary[key].marked !== false;
+}
+
 function clock(time: number) {
   return `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}`;
 }
 
-export function TranscriptPanel({ controller, platform, prefs, onSelectPhrase, practiceOpen = false, onPractice, onLookup, toggleTarget, panelStyle, onOpenChange }: {
+export function TranscriptPanel({ controller, platform, prefs, onSelectPhrase, practiceOpen = false, onPractice, onLookup, toggleTarget, panelStyle, onOpenChange, vocabulary = EMPTY_MARKS, updateWordMark, highlightProfile }: {
+  vocabulary?: VocabularyMarks;
+  updateWordMark?: (key: string, saved: boolean) => void;
+  highlightProfile?: VocabularyProfile;
   toggleTarget?: ShadowRoot | null;
   panelStyle?: CSSProperties;
   onOpenChange?: (open: boolean) => void;
@@ -26,7 +53,6 @@ export function TranscriptPanel({ controller, platform, prefs, onSelectPhrase, p
   controller: SubtitleController; platform: Platform; prefs: UserPreferences;
   onSelectPhrase: (context: VocabContext, initialSelection?: PhraseSelection) => void;
 }) {
-  const vocabulary = useVocabularyMarks();
   const [translationStatus, setTranslationStatus] = useState('');
   const [error, setError] = useState('');
   const [tools, setTools] = useState(false);
@@ -43,7 +69,7 @@ export function TranscriptPanel({ controller, platform, prefs, onSelectPhrase, p
   const toggle = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => { chrome.storage.local.get('language_bee_transcript_hint_seen').then(data => setHint(!data.language_bee_transcript_hint_seen)).catch(() => setHint(true)); }, []);
+  useEffect(() => { withExtensionContext(() => chrome.storage.local.get('language_bee_transcript_hint_seen'))?.then(data => setHint(!data.language_bee_transcript_hint_seen)).catch(() => setHint(true)); }, []);
   useEffect(() => { onOpenChange?.(open && !practiceOpen); }, [open, practiceOpen, onOpenChange]);
   useEffect(() => { if (open && !practiceOpen) closeButton.current?.focus({ preventScroll: true }); }, [open, practiceOpen]);
   useEffect(() => {
@@ -59,7 +85,7 @@ export function TranscriptPanel({ controller, platform, prefs, onSelectPhrase, p
     if (!open || practiceOpen) return;
     // Read only while visible; no new caption or translation requests.
     const refresh = () => {
-      setTranslationStatus(controller.translationStatus?.() ?? '');
+      if (import.meta.env.FEATURE_AUTO_TRANSLATE) setTranslationStatus(controller.translationStatus?.() ?? '');
       const next = controller.transcript(useNativeFallback);
       if (!next.length) setEmptyReason(controller.transcriptEmptyReason());
       setRows(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
@@ -86,23 +112,28 @@ export function TranscriptPanel({ controller, platform, prefs, onSelectPhrase, p
   const pauseFollow = () => setFollow(false);
 
   const close = () => { setOpen(false); toggle.current?.focus({ preventScroll: true }); };
-  const rowContext = (row: TranscriptRow): VocabContext => ({
+  const rowContext = useCallback((row: TranscriptRow): VocabContext => ({
     sourceText: row.text, secondaryText: row.secondaryText,
     ...controller.neighbors(row), platform,
     videoTitle: document.title, url: location.href,
     timestamp: Math.max(0, row.startTime - prefs.subtitleOffset), savedAt: Date.now()
-  });
+  }), [controller, platform, prefs.subtitleOffset]);
+  const lookupRow = useCallback((row: TranscriptRow, text: string, kind: 'word' | 'phrase', anchor: HTMLButtonElement) => {
+    if (!cueBelongsToPage(row)) return;
+    setSelected(row);
+    onLookup({ text, kind, context: rowContext(row), anchor });
+  }, [onLookup, rowContext]);
   const sentenceKey = (text: string) => 'sentence:' + text.trim().replace(/\s+/g, ' ').toLowerCase();
-  const marked = (key: string) => !!vocabulary[key] && vocabulary[key].marked !== false;
-  const mark = async (text: string, kind: 'word' | 'phrase' | 'sentence', row: TranscriptRow) => {
+  const mark = useCallback(async (text: string, kind: 'word' | 'phrase' | 'sentence', row: TranscriptRow) => {
     if (!cueBelongsToPage(row)) return;
     setError('');
     try {
       const context = rowContext(row);
       const result = await sendMessage<{ saved: boolean; key: string }>(kind === 'word' ? { type: 'TOGGLE_VOCABULARY', payload: { word: text, context } } : { type: 'TOGGLE_ITEM', payload: { text, kind, context } });
+      if (kind === 'word') updateWordMark?.(result.key, result.saved);
       if (result.saved && kind !== 'sentence') void sendMessage({ type: 'FILL_STUDY_MATERIAL', payload: { key: result.key } }).catch(() => {});
     } catch (e) { setError(String(e)); }
-  };
+  }, [rowContext, updateWordMark]);
   const toolRow = selected ?? filtered[active];
   const toggleButton = <button ref={toggle} className="lb-transcript-toggle" disabled={practiceOpen}
     title={practiceOpen ? '关闭精听后可打开逐字稿' : '逐字稿（Transcript）'} aria-label="逐字稿（Transcript）" aria-expanded={open && !practiceOpen}
@@ -121,14 +152,14 @@ export function TranscriptPanel({ controller, platform, prefs, onSelectPhrase, p
         ? controller.transcriptComplete() ? '整集字幕' : '仅已捕获字幕 · 完整字幕暂不可用'
         : rows[0]?.id.startsWith('youtube-native-transcript-') ? 'YouTube 原生逐字稿 · 用于查词和收藏' : '当前视频字幕'}</p>
       {error && <p role="alert">{error}</p>}
-      {controller.canPrepareTranslation?.() && <button onClick={() => { void controller.prepareTranslation(); }}>准备整集中文 / 继续</button>}
-      {hint && <p className="lb-transcript-note lb-transcript-help">点单词查词，点时间或行空白跳转；右键收藏单词或整句。点短语上方的色条可查短语，或选中字幕行后用「⋯ → 手动选择短语」。<button aria-label="知道了" onClick={() => { setHint(false); void chrome.storage.local.set({ language_bee_transcript_hint_seen: true }).catch(() => {}); }}>知道了</button></p>}
+      {import.meta.env.FEATURE_AUTO_TRANSLATE && controller.canPrepareTranslation?.() && <button onClick={() => { void controller.prepareTranslation(); }}>准备整集中文 / 继续</button>}
+      {hint && <p className="lb-transcript-note lb-transcript-help">点单词查词，点时间或行空白跳转；右键收藏单词或整句。点短语上方的色条可查短语，或选中字幕行后用「⋯ → 手动选择短语」。<button aria-label="知道了" onClick={() => { setHint(false); void withExtensionContext(() => chrome.storage.local.set({ language_bee_transcript_hint_seen: true }))?.catch(() => {}); }}>知道了</button></p>}
       {tools && <div className="lb-transcript-tools">
         <label><input type="checkbox" checked={prefs.showPhraseMarks} onChange={e => { void sendMessage({ type: 'SET_PREFERENCES', payload: { showPhraseMarks: e.target.checked } }); }} />显示常用短语标记</label>
         <button disabled={!toolRow || !!controller.practiceUnavailable(toolRow)} onClick={() => { if (toolRow && cueBelongsToPage(toolRow)) onPractice?.(toolRow); }}>精听选中句</button>
         <button disabled={!toolRow} onClick={() => { if (toolRow && cueBelongsToPage(toolRow)) onSelectPhrase(rowContext(toolRow)); }}>手动选择短语</button>
       </div>}
-      {translationStatus && <p className="lb-transcript-count" role="status">{translationStatus}</p>}
+      {import.meta.env.FEATURE_AUTO_TRANSLATE && translationStatus && <p className="lb-transcript-count" role="status">{translationStatus}</p>}
       <input aria-label="搜索逐字稿" placeholder="搜索字幕…" value={query}
         onChange={event => { setQuery(event.target.value); pauseFollow(); if (list.current) list.current.scrollTop = 0; }} />
       <label><input type="checkbox" checked={follow} onChange={event => { if (event.target.checked) { syncTime(); setQuery(''); setFollow(true); } else pauseFollow(); }} /> 跟随当前句</label>
@@ -152,21 +183,16 @@ export function TranscriptPanel({ controller, platform, prefs, onSelectPhrase, p
             }}>读取英文逐字稿</button>
           </div>}
         {rows.length > 0 && !filtered.length && <p>没有匹配的字幕，请尝试其他关键词。</p>}
-        {filtered.map((row, index) => <div key={`${row.id}:${row.startTime}`} className={'lb-transcript-row' + (marked(sentenceKey(row.text)) ? ' lb-sentence-saved' : '')}
+        {filtered.map((row, index) => <div key={`${row.id}:${row.startTime}`} className={'lb-transcript-row' + (isMarked(vocabulary, sentenceKey(row.text)) ? ' lb-sentence-saved' : '')}
           aria-current={index === active ? 'true' : undefined}
           tabIndex={0} role="group" aria-label={`字幕 ${clock(row.startTime)}`}
           onClick={() => { if (!cueBelongsToPage(row)) return; setSelected(row); controller.seek(row.startTime); }}
           onKeyDown={event => { if (event.target !== event.currentTarget) return; if (event.key === 'Enter') { event.preventDefault(); setSelected(row); controller.seek(row.startTime); } if (event.key === 'F10' && event.shiftKey) { event.preventDefault(); void mark(row.text, 'sentence', row); } }}
           onContextMenu={event => { event.preventDefault(); void mark(row.text, 'sentence', row); }}>
           <time>{clock(row.startTime)}</time>
-          {showEnglish && <InteractiveText text={row.text} marks={prefs.showPhraseMarks}
-            isMarked={phrase => marked(phraseKey(phrase))}
-            onPhrase={(phrase, anchor) => { if (!cueBelongsToPage(row)) return; setSelected(row); onLookup({ text: phrase.phrase, kind: 'phrase', context: rowContext(row), anchor }); }}
-            onMarkPhrase={phrase => { void mark(phrase.phrase, 'phrase', row); }}
-            renderWord={(token, index) => <button key={index} className={'lb-word' + (marked(normalizeWord(token)) && vocabulary[normalizeWord(token)]?.status === 'learning' ? ' lb-word-marked' : '')}
-              onClick={event => { event.stopPropagation(); if (!cueBelongsToPage(row)) return; setSelected(row); onLookup({ text: token, kind: 'word', context: rowContext(row), anchor: event.currentTarget }); }}
-              onContextMenu={event => { event.preventDefault(); event.stopPropagation(); void mark(normalizeWord(token), 'word', row); }}>{token}</button>} />}
-          {prefs.displayMode !== 'english' && <div className="lb-transcript-translation">{row.secondaryText || (prefs.displayMode === 'chinese' ? '暂无翻译' : '')}</div>}
+          {showEnglish && <TranscriptWords row={row} phraseMarks={prefs.showPhraseMarks} vocabulary={vocabulary}
+            highlightProfile={highlightProfile} onLookup={lookupRow} onMark={mark} />}
+          {prefs.displayMode !== 'english' && <div className="lb-transcript-translation">{row.secondaryText || (prefs.displayMode === 'chinese' ? (import.meta.env.FEATURE_AUTO_TRANSLATE ? '暂无翻译' : '暂无中文字幕') : '')}</div>}
         </div>)}
       </div>
     </aside>}

@@ -5,25 +5,15 @@ import type {
   Platform,
   SubtitleCue,
   UserPreferences,
-  VocabContext,
-  VocabStatus
+  VocabContext
 } from '@/shared/types';
-import {
-  sendMessage,
-  type LookupResponse,
-  type VocabularyProfileResponse
-} from '@/shared/messages';
-import {
-  emptyVocabularyProfile,
-  shouldHighlightLikelyUnknown,
-  VOCABULARY_PROFILE_KEY,
-  type VocabularyProfile
-} from '@/vocabulary/assessment';
+import { sendMessage, type LookupResponse } from '@/shared/messages';
+import type { VocabularyProfile } from '@/vocabulary/assessment';
 import { normalizeWord, stripWordEdges } from '@/shared/words';
 import { buildCustomDictionaryUrl } from '@/shared/urls';
 import { SpeakButton } from '@/shared/ui/SpeakButton';
 import { InteractiveText } from './InteractiveText';
-import { useVocabularyMarks } from './useVocabularyMarks';
+import { EMPTY_MARKS, wordHighlight, wordMarkStatus, type VocabularyMarks } from './vocabularyHighlight';
 import { phraseKey } from '@/vocabulary/phrases';
 import { LookupSession } from '../lookup-session';
 import { placeLookup } from './lookup-placement';
@@ -37,6 +27,9 @@ function cleanWord(word: string) {
 export interface LookupRequest { text: string; kind: 'word' | 'phrase'; context: VocabContext; anchor: HTMLButtonElement; }
 
 export function SubtitleOverlay(props: {
+  vocabulary?: VocabularyMarks;
+  updateWordMark?: (key: string, saved: boolean) => void;
+  highlightProfile?: VocabularyProfile;
   playerLayout?: YouTubeLayout | null;
   transcriptOpen?: boolean;
   request?: LookupRequest | null;
@@ -50,18 +43,15 @@ export function SubtitleOverlay(props: {
   currentTime: () => number;
   neighbors: (cue: SubtitleCue) => Pick<VocabContext, 'previousCue' | 'nextCue'>;
 }) {
-  const { primary, secondary, prefs, platform, currentTime } = props;
+  const { primary, secondary, prefs, platform, currentTime, vocabulary = EMPTY_MARKS, updateWordMark, highlightProfile } = props;
   const [kind, setKind] = useState<'word' | 'phrase'>('word');
   const [error, setError] = useState('');
   const external = useRef(false);
-  const vocabulary = useVocabularyMarks();
   const [word, setWord] = useState('');
   const [entry, setEntry] = useState<DictionaryEntry | null>(null);
   const [loading, setLoading] = useState(false);
   const [lookupFailed, setLookupFailed] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [statuses, setStatuses] = useState<Record<string, VocabStatus>>({});
-  const [profile, setProfile] = useState<VocabularyProfile>(emptyVocabularyProfile());
   const lookupSequence = useRef(0);
   const lookupContext = useRef<VocabContext | null>(null);
   const [anchor, setAnchor] = useState({ left: 12, top: 12, width: 340, maxHeight: 300 });
@@ -144,30 +134,6 @@ export function SubtitleOverlay(props: {
 
 
   useEffect(() => {
-    sendMessage<VocabularyProfileResponse>({ type: 'GET_VOCABULARY_PROFILE' }).then(result => {
-      setProfile(result.profile);
-    }).catch(() => {});
-
-    const listener = (
-      changes: Record<string, chrome.storage.StorageChange>,
-      area: string
-    ) => {
-      if (area === 'local' && changes[VOCABULARY_PROFILE_KEY]?.newValue) {
-        setProfile({
-          ...emptyVocabularyProfile(),
-          ...changes[VOCABULARY_PROFILE_KEY].newValue
-        });
-      }
-    };
-
-    chrome.storage.onChanged.addListener(listener);
-    return () => chrome.storage.onChanged.removeListener(listener);
-  }, []);
-
-  useEffect(() => {
-    setStatuses(Object.fromEntries(Object.values(vocabulary).map(item => [item.key, item.status === 'mastered' ? 'mastered' : item.marked === false ? undefined : item.status]).filter((pair): pair is [string, VocabStatus] => pair[1] !== undefined)));
-  }, [vocabulary]);
-  useEffect(() => {
     if (props.request) { external.current = true; void lookup(props.request.text, props.request.anchor, props.request.context, props.request.kind); }
   }, [props.request]);
 
@@ -201,7 +167,7 @@ export function SubtitleOverlay(props: {
     setWord(nextWord);
     setEntry(null);
     setLookupFailed(false);
-    setSaved(lookupKind === 'phrase' ? vocabulary[phraseKey(nextWord)]?.marked !== false && !!vocabulary[phraseKey(nextWord)] : statuses[normalizeWord(nextWord)] === 'learning');
+    setSaved(lookupKind === 'phrase' ? vocabulary[phraseKey(nextWord)]?.marked !== false && !!vocabulary[phraseKey(nextWord)] : wordMarkStatus(vocabulary[normalizeWord(nextWord)]) === 'learning');
     setLoading(true);
 
     const localLookup = () => sendMessage<LookupResponse>({
@@ -241,10 +207,24 @@ export function SubtitleOverlay(props: {
       } else await sendMessage({ type: 'SAVE_VOCABULARY', payload: { dictionary: entry, context } });
     } catch (e) { setError(String(e)); return; }
     // Persistence belongs to the captured word, even if its card has closed.
-    const key = kind === 'phrase' ? phraseKey(word) : normalizeWord(entry.word);
-    setStatuses(previous => ({ ...previous, [key]: 'learning' }));
+    if (kind === 'word') updateWordMark?.(normalizeWord(entry.word), true);
     if (sequence !== lookupSequence.current) return;
     setSaved(true);
+  }
+
+  async function saveWithoutDefinition() {
+    const context = lookupContext.current;
+    if (!context) return;
+    const sequence = lookupSequence.current;
+    try {
+      if (kind === 'phrase') {
+        await sendMessage({ type: 'SAVE_PHRASE', payload: { phrase: word, context } });
+      } else {
+        await sendMessage({ type: 'SAVE_VOCABULARY', payload: { dictionary: { word, language: 'en', partOfSpeech: '', definitions: [] }, context } });
+        updateWordMark?.(normalizeWord(word), true);
+      }
+      if (sequence === lookupSequence.current) setSaved(true);
+    } catch (e) { setError(String(e)); }
   }
 
   async function toggleUnknown(raw: string) {
@@ -261,12 +241,7 @@ export function SubtitleOverlay(props: {
       payload: { word: nextWord, context }
     });
 
-    setStatuses(previous => {
-      const next = { ...previous };
-      if (result.saved) next[result.key] = 'learning';
-      else delete next[result.key];
-      return next;
-    });
+    updateWordMark?.(result.key, result.saved);
 
     if (normalizeWord(word) === result.key) {
       setSaved(result.saved);
@@ -326,45 +301,13 @@ export function SubtitleOverlay(props: {
             isMarked={phrase => !!vocabulary[phraseKey(phrase)] && vocabulary[phraseKey(phrase)].marked !== false}
             onPhrase={(phrase, anchor) => { void lookup(phrase.phrase, anchor, undefined, 'phrase'); }}
             onMarkPhrase={phrase => { const context = currentContext(); if (context) void sendMessage({ type: 'TOGGLE_ITEM', payload: { text: phrase.phrase, kind: 'phrase', context } }).then(result => { if ((result as {saved: boolean}).saved) return sendMessage({ type: 'FILL_STUDY_MATERIAL', payload: { key: phraseKey(phrase.phrase) } }); }).catch(e => setError(String(e))); }}
-            renderWord={(token, index) => {
-            const cleaned = cleanWord(token);
-            const key = normalizeWord(cleaned);
-            const status = statuses[key];
-            const likelyUnknown =
-              prefs.highlightLikelyUnknown &&
-              shouldHighlightLikelyUnknown({
-                word: cleaned,
-                displayWord: token,
-                tokenIndex: index * 2,
-                profile,
-                savedStatus: status
-              });
-
-            const className = [
-              'lb-word',
-              status === 'learning' ? 'lb-word-marked' : '',
-              likelyUnknown ? 'lb-word-likely' : ''
-            ].filter(Boolean).join(' ');
-
-            return <button
-              key={index}
-              className={className}
+            renderWord={(token, index) => <button key={index}
+              {...wordHighlight(token, index, vocabulary, highlightProfile)}
               onClick={event => { event.stopPropagation(); void lookup(token, event.currentTarget); }}
               onContextMenu={event => {
                 event.preventDefault();
                 void toggleUnknown(token).catch(e => setError(String(e)));
-              }}
-              title={
-                status === 'learning'
-                  ? '已标为生词 · 右键取消标记'
-                  : likelyUnknown
-                    ? '可能不熟悉 · 右键收藏'
-                    : '点击查词 · 右键标为生词'
-              }
-            >
-              {token}
-            </button>;
-          }} />
+              }}>{token}</button>} />
         </div>
       )}
 
@@ -422,7 +365,7 @@ export function SubtitleOverlay(props: {
 
         {!loading && !entry && <div className="lb-muted" role="status">{lookupFailed ? '词典暂不可用，可重试或先收藏待补全。' : '暂未找到可靠释义，可收藏后在词库补充。'}
           {lookupFailed && <button className="lb-lookup-save" onClick={() => { if (lookupAnchor.current) void lookup(word, lookupAnchor.current, lookupContext.current ?? undefined, kind); }}>重试查词</button>}
-          <button className="lb-lookup-save" disabled={saved} onClick={async () => { const context = lookupContext.current; if (!context) return; try { await sendMessage(kind === 'phrase' ? { type: 'SAVE_PHRASE', payload: { phrase: word, context } } : { type: 'SAVE_VOCABULARY', payload: { dictionary: { word, language: 'en', partOfSpeech: '', definitions: [] }, context } }); setSaved(true); } catch (e) { setError(String(e)); } }}>{saved ? '已收藏' : '收藏待补全'}</button>
+          <button className="lb-lookup-save" disabled={saved} onClick={() => { void saveWithoutDefinition(); }}>{saved ? '已收藏' : '收藏待补全'}</button>
         </div>}
       </div>
     )}

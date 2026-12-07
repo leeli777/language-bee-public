@@ -1,4 +1,7 @@
+import { watchLocalStorage } from '@/shared/extension-context';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useVocabularyMarks } from './useVocabularyMarks';
+import { useVocabularyProfile } from './useVocabularyProfile';
 import { useCaptionOwnership } from './useCaptionOwnership';
 import { siteEnabled } from '@/shared/site-preferences';
 import { SubtitleController } from '../subtitle-controller';
@@ -30,6 +33,9 @@ export function App({ adapter, onCaptionVisibility }: { adapter: SubtitleAdapter
   const [session, setSession] = useState(0);
   const [phraseRequest, setPhraseRequest] = useState<PhrasePickerRequest | null>(null);
   const [playerLayout, setPlayerLayout] = useState<YouTubeLayout | null>(null);
+  const { vocabulary, updateWordMark } = useVocabularyMarks();
+  const profile = useVocabularyProfile();
+  const highlightProfile = prefs.highlightLikelyUnknown && profile.status === 'complete' && profile.highlightBand != null ? profile : undefined;
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   useEffect(() => {
     if (adapter.platform === 'youtube') return watchYouTubePlayer(() => adapter.getVideoElement(), setPlayerLayout);
@@ -83,7 +89,7 @@ export function App({ adapter, onCaptionVisibility }: { adapter: SubtitleAdapter
 
     const visibility = () => { if (document.hidden) controller.listening.close(); };
     document.addEventListener('visibilitychange', visibility);
-    chrome.storage.onChanged.addListener(listener);
+    const stopWatchingStorage = watchLocalStorage(listener);
     void (async () => {
       let initialRevision, result: PreferencesResponse;
       do {
@@ -101,7 +107,7 @@ export function App({ adapter, onCaptionVisibility }: { adapter: SubtitleAdapter
       alive = false;
       stopSourceSeek();
       document.removeEventListener('visibilitychange', visibility);
-      chrome.storage.onChanged.removeListener(listener);
+      stopWatchingStorage();
       controller.cleanup();
     };
   }, [controller, onCaptionVisibility]);
@@ -149,11 +155,11 @@ export function App({ adapter, onCaptionVisibility }: { adapter: SubtitleAdapter
     return () => document.removeEventListener('keydown', keydown);
   }, [controller]);
 
-  return <>{startupError && !startupDismissed && <div className="lb-startup-error" role="alert"><p>Language Bee 暂时无法初始化，已保留原生字幕。</p><button onClick={() => location.reload()}>刷新视频页</button><button onClick={() => setStartupDismissed(true)}>关闭提示</button></div>}<TranscriptPanel onLookup={setLookupRequest} controller={controller} platform={adapter.platform} prefs={prefs} onSelectPhrase={openPhrasePicker} practiceOpen={Boolean(listening.cue)} onPractice={openPractice}
+  return <>{startupError && !startupDismissed && <div className="lb-startup-error" role="alert"><p>Language Bee 暂时无法初始化，已保留原生字幕。</p><button onClick={() => location.reload()}>刷新视频页</button><button onClick={() => setStartupDismissed(true)}>关闭提示</button></div>}<TranscriptPanel vocabulary={vocabulary} updateWordMark={updateWordMark} highlightProfile={highlightProfile} onLookup={setLookupRequest} controller={controller} platform={adapter.platform} prefs={prefs} onSelectPhrase={openPhrasePicker} practiceOpen={Boolean(listening.cue)} onPractice={openPractice}
     toggleTarget={adapter.platform === 'youtube' ? playerLayout?.control ?? null : undefined}
     panelStyle={adapter.platform === 'youtube' && playerLayout ? { ...playerLayout.panel, right: 'auto', bottom: 'auto' } : undefined}
     onOpenChange={setTranscriptOpen} />
-  <SubtitleOverlay key={session} request={lookupRequest}
+  <SubtitleOverlay key={session} vocabulary={vocabulary} updateWordMark={updateWordMark} highlightProfile={highlightProfile} request={lookupRequest}
     playerLayout={adapter.platform === 'youtube' ? playerLayout : undefined} transcriptOpen={transcriptOpen}
     hiddenForPractice={startupError || Boolean(listening.cue) || Boolean(phraseRequest)} onCaptionVisibility={setCaptionRendered}
     getVideo={() => adapter.getVideoElement()}

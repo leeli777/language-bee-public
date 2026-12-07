@@ -131,6 +131,45 @@ try {
   assert.match(await popup.locator('output').last().innerText(), /\+0.1 秒/);
   await popup.screenshot({ path: resolve(output, 'popup.png'), fullPage: true });
   record('popup native sliders respond to keyboard and expose current values');
+  await page.evaluate(() => localStorage.setItem('fixture_transcript_vocabulary', 'true'));
+  await page.reload();
+  await page.locator('.lb-primary').waitFor();
+  await openPanel();
+  const subtitleWord = page.locator('.lb-primary').getByRole('button', { name: 'fragile?', exact: true });
+  const transcriptWord = activeRow.getByRole('button', { name: 'fragile?', exact: true });
+  const setFixture = (type, payload) => page.evaluate(({ type, payload }) => new Promise(resolve => {
+    chrome.runtime.sendMessage({ type, payload }, resolve);
+  }), { type, payload });
+  const assertMark = (locator, title) => locator.and(page.getByTitle(title, { exact: true })).waitFor();
+  const assertBoth = title => Promise.all([assertMark(subtitleWord, title), assertMark(transcriptWord, title)]);
+  const assess = highlightBand => setFixture('SET_VOCABULARY_PROFILE', { profile: {
+    status: 'complete', highlightBand, testedAt: Date.now(),
+  } });
+  const ordinary = '点击查词 · 右键标为生词';
+  const likely = '可能不熟悉 · 右键收藏';
+  const marked = '已标为生词 · 右键取消标记';
+  await assertBoth(ordinary);
+  await assess(4);
+  await assertBoth(likely);
+  assert.equal(await transcriptWord.evaluate(element => getComputedStyle(element).padding), '0px');
+  await assess(5);
+  await assertBoth(ordinary);
+  await assess(4);
+  await setFixture('SET_PREFERENCES', { highlightLikelyUnknown: false });
+  await assertBoth(ordinary);
+  await setFixture('SET_PREFERENCES', { highlightLikelyUnknown: true });
+  await assertBoth(likely);
+  // Use the subtitle to save and the transcript to remove the same mark.
+  await subtitleWord.dispatchEvent('contextmenu', { button: 2, bubbles: true, cancelable: true });
+  await assertBoth(marked);
+  assert.equal(await transcriptWord.evaluate(element => getComputedStyle(element).textDecorationLine), 'underline');
+  assert.equal(await transcriptWord.evaluate(element => getComputedStyle(element).textDecorationStyle), 'solid');
+  await transcriptWord.dispatchEvent('contextmenu', { button: 2, bubbles: true, cancelable: true });
+  await assertBoth(likely);
+  assert.equal(await transcriptWord.evaluate(element => getComputedStyle(element).textDecorationLine), 'underline');
+  assert.equal(await transcriptWord.evaluate(element => getComputedStyle(element).textDecorationStyle), 'dotted');
+  await page.screenshot({ path: resolve(output, 'transcript-vocabulary.png') });
+  record('assessment, reassessment, preference and manual marks stay in sync between captions and transcript');
   assert.deepEqual(errors, []);
 } catch (error) {
   failure = String(error);

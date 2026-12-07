@@ -20,9 +20,10 @@ export class SubtitleController {
   private episodeCacheKey?: string;
   private episodeCache = new Map<number, string>();
   private translationAllowed() {
-    return !this.disposed && this.secondaryNeedsFallback && mayTranslateSubtitles(this.prefs) && siteEnabled(this.prefs, this.adapter.platform);
+    return import.meta.env.FEATURE_AUTO_TRANSLATE && !this.disposed && this.secondaryNeedsFallback && mayTranslateSubtitles(this.prefs) && siteEnabled(this.prefs, this.adapter.platform);
   }
   translationStatus() {
+    if (!import.meta.env.FEATURE_AUTO_TRANSLATE) return '';
     if (!this.secondaryNeedsFallback || this.prefs.displayMode === 'english') return '';
     if (!this.prefs.localTranslationEnabled) return '无可用中文字幕：请在插件设置开启“自动翻译中文字幕”。';
     if (!this.transcriptComplete()) return '尚未取得整集英文字幕，暂不能预翻译。';
@@ -39,10 +40,11 @@ export class SubtitleController {
     }
   }
   canPrepareTranslation() {
-    return this.translationAllowed() && ['needs-activation', 'error'].includes(this.episodeJob?.progress.phase ?? '');
+    return import.meta.env.FEATURE_AUTO_TRANSLATE && this.translationAllowed() && ['needs-activation', 'error'].includes(this.episodeJob?.progress.phase ?? '');
   }
-  prepareTranslation() { return this.episodeJob?.start(true); }
+  prepareTranslation() { return import.meta.env.FEATURE_AUTO_TRANSLATE ? this.episodeJob?.start(true) : undefined; }
   private stopTranslation() {
+    if (!import.meta.env.FEATURE_AUTO_TRANSLATE) return;
     this.episodeJob?.stop(); this.episodeJob = undefined;
     this.translatedCues.clear();
   }
@@ -96,7 +98,9 @@ export class SubtitleController {
     const primary = lang ? this.adapter.getCues(lang) : [];
     const secondary = secondaryLang ? this.adapter.getCues(secondaryLang) : [];
     if (!primary.length && useNativeFallback) return buildTranscript(this.nativeTranscript(), secondary);
-    return buildTranscript(primary, secondary).map(row => ({
+    const rows = buildTranscript(primary, secondary);
+    if (!import.meta.env.FEATURE_AUTO_TRANSLATE) return rows;
+    return rows.map(row => ({
       ...row,
       secondaryText: row.secondaryText ?? this.translatedCues.get(row.id)?.text
     }));
@@ -168,7 +172,7 @@ export class SubtitleController {
       this.available = languages;
       const next = [this.match(this.prefs.primaryLanguage), this.match(this.prefs.secondaryLanguage)].join('|');
       if (next !== previous) await this.bind();
-      else if (this.secondaryNeedsFallback && !this.episodeJob && this.transcriptComplete()) {
+      else if (import.meta.env.FEATURE_AUTO_TRANSLATE && this.secondaryNeedsFallback && !this.episodeJob && this.transcriptComplete()) {
         const lang = this.match(this.prefs.primaryLanguage);
         const cue = this.primary ?? (lang && this.adapter.getCues(lang)[0]);
         if (cue) void this.translateSecondary(cue);
@@ -219,7 +223,7 @@ export class SubtitleController {
     if (secondaryLang && secondaryLang !== primaryLang) {
       const secondaryProbe = await this.adapter.fetchSubtitles(secondaryLang);
       if (epoch !== this.operationEpoch) return;
-      this.secondaryNeedsFallback = shouldUseSecondaryFallback(
+      this.secondaryNeedsFallback = import.meta.env.FEATURE_AUTO_TRANSLATE && shouldUseSecondaryFallback(
         primaryLang,
         secondaryLang,
         secondaryProbe.length
@@ -243,7 +247,7 @@ export class SubtitleController {
       if (this.secondaryNeedsFallback && this.primary) {
         void this.translateSecondary(this.primary);
       }
-    } else {
+    } else if (import.meta.env.FEATURE_AUTO_TRANSLATE) {
       this.secondaryNeedsFallback = Boolean(primaryLang);
       if (this.primary) void this.translateSecondary(this.primary);
     }
@@ -255,6 +259,7 @@ export class SubtitleController {
   }
 
   private translatedCue(cue: SubtitleCue): SubtitleCue | undefined {
+    if (!import.meta.env.FEATURE_AUTO_TRANSLATE) return;
     if (!cue.overlappingCueIds) return this.translatedCues.get(cue.id);
     const lines = cue.overlappingCueIds.map(id => this.translatedCues.get(id)?.text);
     if (lines.some(line => !line)) return;
@@ -263,7 +268,7 @@ export class SubtitleController {
   }
 
   private async translateSecondary(cue: SubtitleCue) {
-    if (!this.translationAllowed()) return;
+    if (!import.meta.env.FEATURE_AUTO_TRANSLATE || !this.translationAllowed()) return;
     const cached = this.translatedCue(cue);
     if (cached && this.primary?.id === cue.id) {
       this.secondary = { ...cached, startTime: cue.startTime, endTime: cue.endTime };
@@ -303,7 +308,7 @@ export class SubtitleController {
     const languageChanged =
       next.primaryLanguage !== this.prefs.primaryLanguage ||
       next.secondaryLanguage !== this.prefs.secondaryLanguage;
-    const translationChanged = next.displayMode !== this.prefs.displayMode || next.localTranslationEnabled !== this.prefs.localTranslationEnabled || siteEnabled(next, this.adapter.platform) !== siteEnabled(this.prefs, this.adapter.platform);
+    const translationChanged = import.meta.env.FEATURE_AUTO_TRANSLATE && (next.displayMode !== this.prefs.displayMode || next.localTranslationEnabled !== this.prefs.localTranslationEnabled || siteEnabled(next, this.adapter.platform) !== siteEnabled(this.prefs, this.adapter.platform));
     const playbackSpeedChanged = next.playbackSpeed !== this.prefs.playbackSpeed;
 
     if (languageChanged || next.subtitleOffset !== this.prefs.subtitleOffset) this.listening.close();

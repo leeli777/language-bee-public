@@ -16,17 +16,28 @@ afterEach(async () => {
   vi.stubGlobal('crypto', webcrypto);
 });
 
-function response(payload: Uint8Array) {
+function response(payload: Uint8Array, url = 'https://us.aws.cdn.hf.co/file') {
   const result = new Response(payload);
-  Object.defineProperty(result, 'url', { value: 'https://cdn-lfs-us-1.hf.co/file' });
+  Object.defineProperty(result, 'url', { value: url });
   return result;
 }
 
 it.each([Uint8Array.from([1, 2]), Uint8Array.from([1, 2, 9]), Uint8Array.from([1, 2, 3, 4])])
   ('rejects truncated, tampered or oversized speech data (%s)', async payload => {
-    vi.stubGlobal('fetch', vi.fn(async () => response(payload)));
+    vi.stubGlobal('fetch', vi.fn(async (url: URL) => response(payload, url.href)));
     await expect(getAsset(asset, () => {}, new AbortController().signal)).rejects.toMatchObject({ failure: 'integrity' });
   });
+
+it('downloads from Hugging Face without trying either fallback when the primary succeeds', async () => {
+  const fetch = vi.fn(async (_url: URL) => response(bytes));
+  vi.stubGlobal('fetch', fetch);
+  const onPrimaryFailure = vi.fn();
+  const progress = vi.fn();
+  expect(new Uint8Array(await getAsset(asset, progress, new AbortController().signal, onPrimaryFailure))).toEqual(bytes);
+  expect(fetch.mock.calls.map(([url]) => url.hostname)).toEqual(['huggingface.co']);
+  expect(progress).toHaveBeenLastCalledWith(100, 'Hugging Face');
+  expect(onPrimaryFailure).not.toHaveBeenCalled();
+});
 
 it('reuses verified IndexedDB data and replaces same-size corrupted data', async () => {
   const fetch = vi.fn(async () => response(bytes));
@@ -58,18 +69,25 @@ it('aborts the current fetch when its caller cancels', async () => {
   await rejected;
 });
 
-it('times out after 20 seconds without bytes', async () => {
+it('signals fallback at 20 seconds without bytes and tries both alternatives in order', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     let started!: () => void;
     const start = new Promise<void>(resolve => { started = resolve; });
-    vi.stubGlobal('fetch', (_url: URL, { signal }: { signal: AbortSignal }) => new Promise((_resolve, reject) => {
+    const fetch = vi.fn((_url: URL, { signal }: { signal: AbortSignal }) => new Promise((_resolve, reject) => {
       signal.addEventListener('abort', () => reject(signal.reason), { once: true });
       started();
     }));
-    const result = expect(getAsset(asset, () => {}, new AbortController().signal)).rejects.toMatchObject({ failure: 'stall' });
+    vi.stubGlobal('fetch', fetch);
+    const onPrimaryFailure = vi.fn();
+    const result = expect(getAsset(asset, () => {}, new AbortController().signal, onPrimaryFailure)).rejects.toMatchObject({ failure: 'stall' });
     await start;
-    await vi.advanceTimersByTimeAsync(20_000);
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(onPrimaryFailure).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(onPrimaryFailure).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(fetch.mock.calls.map(([url]) => url.hostname)).toEqual(['huggingface.co', 'modelscope.cn', 'hf-mirror.com']);
     await result;
   } finally { vi.useRealTimers(); }
 });
@@ -80,8 +98,8 @@ it('classifies HTTP 429 as rate-limit', async () => {
 });
 
 it('classifies an enforced connect-src violation as CSP', async () => {
-  vi.stubGlobal('fetch', async () => {
-    const event = Object.assign(new Event('securitypolicyviolation'), { effectiveDirective: 'connect-src' });
+  vi.stubGlobal('fetch', async (url: URL) => {
+    const event = Object.assign(new Event('securitypolicyviolation'), { effectiveDirective: 'connect-src', blockedURI: url.href });
     dispatchEvent(event);
     throw new TypeError('Failed to fetch');
   });
@@ -116,5 +134,36 @@ it('prunes obsolete asset hashes on a new document but keeps current hashes', as
     vi.stubGlobal('fetch', async () => response(bytes));
     await next.getAsset(asset, () => {}, new AbortController().signal);
     expect(await db.getAllKeys('assets')).toEqual([asset.sha256, model.sha256].sort());
+  } finally { db.close(); }
+});
+
+it.each([
+  ['network failure', () => { throw new TypeError('Failed to fetch'); }],
+  ['hash mismatch', () => response(Uint8Array.of(1, 2, 9))],
+  ['partial body', () => response(Uint8Array.of(1, 2))],
+  ['HTTP 206', () => new Response(Uint8Array.of(1, 2), { status: 206 })]
+])('restarts the entire file after Hugging Face %s', async (_reason, primary) => {
+  const fetch = vi.fn(async (url: URL) => {
+    if (url.hostname === 'huggingface.co') return primary();
+    expect(onPrimaryFailure).toHaveBeenCalledOnce();
+    expect(url.pathname).toContain('/resolve/342bdb72ac003fa6ea7de2526a2bcece78cd6575/');
+    return response(bytes, 'https://cdn-lfs-cn-1.modelscope.cn/file');
+  });
+  vi.stubGlobal('fetch', fetch);
+  const progress = vi.fn();
+  const onPrimaryFailure = vi.fn();
+  expect(new Uint8Array(await getAsset(asset, progress, new AbortController().signal, onPrimaryFailure))).toEqual(bytes);
+  expect(fetch.mock.calls.map(([url]) => url.hostname)).toEqual(['huggingface.co', 'modelscope.cn']);
+  expect(progress.mock.calls.filter(([percent]) => percent === 0)).toEqual([[0, 'Hugging Face'], [0, 'ModelScope']]);
+  expect(progress).toHaveBeenLastCalledWith(100, 'ModelScope');
+});
+
+it('leaves the cache empty when all sources return corrupt bytes', async () => {
+  vi.stubGlobal('fetch', async (url: URL) => response(Uint8Array.of(1, 2, 9), url.href));
+  await expect(getAsset(asset, () => {}, new AbortController().signal)).rejects.toMatchObject({ failure: 'integrity' });
+  const { openDB } = await import('idb');
+  const db = await openDB('language-bee-kokoro', 1);
+  try {
+    expect(await db.getAllKeys('assets')).toEqual([]);
   } finally { db.close(); }
 });

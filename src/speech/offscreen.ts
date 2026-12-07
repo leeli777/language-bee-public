@@ -82,13 +82,14 @@ chrome.runtime.onConnect.addListener(port => {
         if (signal.aborted) return;
         const { synthesize, encodeWav } = await import('./kokoro');
         signal.throwIfAborted();
+        const onPrimaryFailure = () => post({ type: 'download-fallback' });
         const chunks = await synthesize(text, async () => {
-          const weights = await getAsset(model, percent => post({ type: 'progress', asset: 'model', percent }), signal);
+          const weights = await getAsset(model, (percent, source) => post({ type: 'progress', asset: 'model', percent, source }), signal, onPrimaryFailure);
           signal.throwIfAborted();
           post({ type: 'initializing' });
           return weights;
         }, async () => {
-          const style = await getAsset(voiceAsset(voice), percent => post({ type: 'progress', asset: 'voice', percent }), signal);
+          const style = await getAsset(voiceAsset(voice), (percent, source) => post({ type: 'progress', asset: 'voice', percent, source }), signal, onPrimaryFailure);
           signal.throwIfAborted();
           post({ type: 'initializing' });
           return new Float32Array(style);

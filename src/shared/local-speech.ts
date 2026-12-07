@@ -15,6 +15,6 @@ export function isSpeechVoice(value: unknown): value is SpeechVoice {
 }
 
 export type SpeechStatus =
-  | { type: 'consent' | 'initializing' | 'playing' | 'ended' | 'error' }
+  | { type: 'consent' | 'download-fallback' | 'initializing' | 'playing' | 'ended' | 'error' }
   | { type: 'download-error'; failure?: import('@/speech/assets').DownloadFailure }
-  | { type: 'progress'; asset: 'model' | 'voice'; percent: number };
+  | { type: 'progress'; asset: 'model' | 'voice'; percent: number; source: string };

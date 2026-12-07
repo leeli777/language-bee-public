@@ -46,9 +46,9 @@ export function PreferencesPanel({ preferences, onPatch }: { preferences: UserPr
       <button type="button" disabled={busy} onClick={() => void clearCache()}>清除语音缓存</button>
       <p>试听 <SpeakButton enabled={hasSpeech(preferences)} text="comfortable" label="试听单词" /> <SpeakButton enabled={hasSpeech(preferences)} text="Learning a new language takes regular practice." label="试听句子" /></p>
     </fieldset>
-    <fieldset><legend>本机字幕翻译</legend>
+    {import.meta.env.FEATURE_AUTO_TRANSLATE && <fieldset><legend>本机字幕翻译</legend>
       <label className="check"><input type="checkbox" checked={preferences.localTranslationEnabled} disabled={busy} onChange={event => { void save({ localTranslationEnabled: event.target.checked }); }} />自动翻译中文字幕（本机）</label><p className="note">缺少中文轨道时，整集字幕由浏览器本地翻译，进度仅在当前页面保留。纯英文模式不需要字幕翻译。</p>
-    </fieldset>
+    </fieldset>}
     <fieldset><legend>在线增强（可选）</legend><p>默认关闭。开启表示允许下列服务接收相应文本；词库与进度仍保存在本机，没有账号或遥测。</p>
       <label className="check"><input type="checkbox" checked={preferences.onlineDictionaryEnabled} disabled={busy} onChange={event => { void save({ onlineDictionaryEnabled: event.target.checked }); }} />允许在线词典补充</label><p className="note">查词时将所选词条发送给 DictionaryAPI.dev；仅其失败或没有释义时才查询 Datamuse；关闭后仍可使用内置英语词典。</p>
 

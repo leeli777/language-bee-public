@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Language Bee",
   "description": "Lean Netflix and YouTube bilingual subtitle learning with English dictionary and vocabulary capture.",
-  "version": "0.3.0.16",
+  "version": "0.3.0.20",
   "permissions": [
     "storage",
     "offscreen"
@@ -11,7 +11,13 @@
     "https://*.netflix.com/*",
     "https://*.youtube.com/*",
     "https://api.dictionaryapi.dev/*",
-    "https://api.datamuse.com/*"
+    "https://api.datamuse.com/*",
+    "https://modelscope.cn/*",
+    "https://cdn-lfs-cn-1.modelscope.cn/*",
+    "https://hf-mirror.com/*",
+    "https://huggingface.co/*",
+    "https://us.aws.cdn.hf.co/*",
+    "https://cdn-lfs.huggingface.co/*"
   ],
   "background": {
     "service_worker": "src/background/service-worker.ts",
@@ -54,7 +60,7 @@
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; worker-src 'self';"
   },
-  "version_name": "0.3.0.16",
+  "version_name": "0.3.0.20",
   "minimum_chrome_version": "116",
   "icons": {
     "16": "icons/bee-16.png",

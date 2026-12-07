@@ -2,7 +2,27 @@ import { openDB, type DBSchema } from 'idb';
 import type { SpeechVoice } from '@/shared/local-speech';
 
 const revision = '1939ad2a8e416c0acfeecc08a694d14ef25f2231';
-const base = `https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/${revision}/`;
+const repository = 'onnx-community/Kokoro-82M-v1.0-ONNX';
+const hfCdn = ['us.aws.cdn.hf.co', 'cdn-lfs.huggingface.co'];
+const sources = [
+  {
+    name: 'Hugging Face',
+    base: `https://huggingface.co/${repository}/resolve/${revision}/`,
+    hosts: ['huggingface.co', ...hfCdn]
+  },
+  {
+    name: 'ModelScope',
+    base: `https://modelscope.cn/models/${repository}/resolve/342bdb72ac003fa6ea7de2526a2bcece78cd6575/`,
+    hosts: ['modelscope.cn', 'cdn-lfs-cn-1.modelscope.cn']
+  },
+  {
+    name: 'hf-mirror',
+    base: `https://hf-mirror.com/${repository}/resolve/${revision}/`,
+    hosts: ['hf-mirror.com', ...hfCdn]
+  }
+] as const;
+type DownloadSource = typeof sources[number];
+type Progress = (percent: number, source: DownloadSource['name']) => void;
 export const model = {
   path: 'onnx/model_quantized.onnx',
   size: 92_361_116,
@@ -64,7 +84,7 @@ async function verified(bytes: ArrayBuffer, asset: typeof model) {
   return hash === asset.sha256;
 }
 
-export async function getAsset(asset: typeof model, progress: (percent: number) => void, signal: AbortSignal): Promise<ArrayBuffer> {
+export async function getAsset(asset: typeof model, progress: Progress, signal: AbortSignal, onPrimaryFailure?: () => void): Promise<ArrayBuffer> {
   cleanup ??= pruneOldAssets().catch(error => { cleanup = undefined; throw error; });
   await cleanup;
   const db = await cache;
@@ -80,65 +100,92 @@ export async function getAsset(asset: typeof model, progress: (percent: number) 
     await db.delete('assets', asset.sha256);
   }
 
-  signal.throwIfAborted();
+  let failure = new SpeechDownloadError('network');
+  for (const source of sources) {
+    signal.throwIfAborted();
+    if (navigator.onLine === false) throw new SpeechDownloadError('offline');
+    let buffer: ArrayBuffer;
+    try {
+      buffer = await downloadFrom(source, asset, progress, signal);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!(error instanceof SpeechDownloadError) || error.failure === 'offline') throw error;
+      failure = error;
+      if (source === sources[0]) onPrimaryFailure?.();
+      console.warn(`Kokoro download: ${source.name} (${error.failure})`);
+      continue;
+    }
+    signal.throwIfAborted();
+    try {
+      await db.put('assets', new Blob([buffer]), asset.sha256);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'QuotaExceededError') throw new SpeechDownloadError('quota');
+      throw error;
+    }
+    signal.throwIfAborted();
+    progress(100, source.name);
+    return buffer;
+  }
+  throw failure;
+}
+
+async function downloadFrom(source: DownloadSource, asset: typeof model, progress: Progress, signal: AbortSignal) {
   const controller = new AbortController();
   const stop = () => controller.abort(signal.reason);
   const stall = () => controller.abort(new SpeechDownloadError('stall'));
   let timer = setTimeout(stall, 20_000);
   const onViolation = (event: SecurityPolicyViolationEvent) => {
-    if (event.effectiveDirective === 'connect-src') controller.abort(new SpeechDownloadError('csp'));
+    if (event.effectiveDirective === 'connect-src' &&
+        source.hosts.some(host => event.blockedURI === `https://${host}` || event.blockedURI.startsWith(`https://${host}/`))) controller.abort(new SpeechDownloadError('csp'));
   };
   signal.addEventListener('abort', stop, { once: true });
   globalThis.addEventListener('securitypolicyviolation', onViolation);
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
-    progress(0);
-    const response = await fetch(new URL(asset.path, base), {
+    progress(0, source.name);
+    const response = await fetch(new URL(asset.path, source.base), {
       credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: controller.signal
     });
+    reader = response.body?.getReader();
     if (response.status === 429) throw new SpeechDownloadError('rate-limit');
-    if (!response.ok || !response.body) throw new SpeechDownloadError('network');
+    if (response.status !== 200 || !reader) throw new SpeechDownloadError('network');
     const final = new URL(response.url);
-    if (final.protocol !== 'https:' || !/^(huggingface\.co|.+\.hf\.co|cdn-lfs\.huggingface\.co|.+\.cdn-lfs\.huggingface\.co)$/.test(final.hostname)) {
+    if (final.protocol !== 'https:' || !source.hosts.some(host => final.host === host)) {
       throw new SpeechDownloadError('integrity');
     }
     const buffer = new ArrayBuffer(asset.size);
     const output = new Uint8Array(buffer);
-    const reader = response.body.getReader();
     let bytes = 0;
     let reported = 0;
-    try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (!value.byteLength) continue;
-        clearTimeout(timer);
-        timer = setTimeout(stall, 20_000);
-        if (bytes + value.byteLength > output.length) throw new SpeechDownloadError('integrity');
-        output.set(value, bytes);
-        bytes += value.byteLength;
-        const percent = Math.min(99, Math.floor(bytes * 100 / output.length));
-        if (percent > reported) {
-          reported = percent;
-          progress(percent);
-        }
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value.byteLength) continue;
+      clearTimeout(timer);
+      timer = setTimeout(stall, 20_000);
+      if (bytes + value.byteLength > output.length) throw new SpeechDownloadError('integrity');
+      output.set(value, bytes);
+      bytes += value.byteLength;
+      const percent = Math.min(99, Math.floor(bytes * 100 / output.length));
+      if (percent > reported) {
+        reported = percent;
+        progress(percent, source.name);
       }
-    } finally {
-      await reader.cancel().catch(() => {});
     }
     clearTimeout(timer);
     if (bytes !== asset.size || !await verified(buffer, asset)) throw new SpeechDownloadError('integrity');
-    signal.throwIfAborted();
-    await db.put('assets', new Blob([buffer]), asset.sha256);
-    progress(100);
+    controller.signal.throwIfAborted();
     return buffer;
   } catch (error) {
     if (controller.signal.aborted) throw controller.signal.reason;
     if (error instanceof SpeechDownloadError) throw error;
-    if (error instanceof DOMException && error.name === 'QuotaExceededError') throw new SpeechDownloadError('quota');
     throw new SpeechDownloadError(navigator.onLine === false ? 'offline' : 'network');
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', stop);
     globalThis.removeEventListener('securitypolicyviolation', onViolation);
+    controller.abort();
+    await reader?.cancel().catch(() => {});
+    reader?.releaseLock();
   }
 }

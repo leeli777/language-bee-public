@@ -1,3 +1,4 @@
+import { extensionContextActive } from './extension-context';
 import type { DictionaryEntry, UserPreferences, VocabularyEntry, VocabContext } from './types';
 
 export type Message =
@@ -26,7 +27,9 @@ export type Message =
 
 export function sendMessage<R>(message: Message): Promise<R> {
   return new Promise((resolve, reject) => {
+    if (!extensionContextActive()) return reject(new Error('Extension context invalidated.'));
     chrome.runtime.sendMessage(message, response => {
+      if (!extensionContextActive()) return reject(new Error('Extension context invalidated.'));
       if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
       else if (response?.error) reject(new Error(response.error));
       else resolve(response as R);

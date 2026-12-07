@@ -157,7 +157,7 @@ describe('SubtitleController cue practice ownership', () => {
 function localTranslationMock() {
   const send = vi.fn(() => { throw new Error('Unexpected network translation message'); });
   const translate = vi.fn(async(text:string)=>'译文 '+text);
-  vi.stubGlobal('chrome',{runtime:{sendMessage:send}});
+  vi.stubGlobal('chrome',{runtime:{ id: 'bee-fixture',sendMessage:send}});
   vi.stubGlobal('Translator',{availability:async()=> 'available',create:async()=>({translate,destroy:vi.fn()})});
   return {send,translate};
 }

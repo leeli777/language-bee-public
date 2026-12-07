@@ -2,7 +2,8 @@ import { createRoot } from 'react-dom/client';
 import { App } from '../../src/content/overlay/App';
 import { BaseAdapter } from '../../src/content/adapters/base-adapter';
 import { DEFAULT_PREFERENCES, type SubtitleCue } from '../../src/shared/types';
-import type { Message } from '../../src/shared/messages';
+import type { Message, VocabularyMark } from '../../src/shared/messages';
+import { emptyVocabularyProfile, VOCABULARY_PROFILE_KEY } from '../../src/vocabulary/assessment';
 import overlayStyles from '../../src/content/overlay/styles.css?inline';
 import { setExtensionCaptionsActive } from '../../src/content/native-captions';
 
@@ -20,9 +21,12 @@ Object.defineProperties(video, {
   pause: { value: () => { playing = false; video.dispatchEvent(new Event('pause')); audit(); } },
   play: { value: async () => { playing = true; video.dispatchEvent(new Event('play')); audit(); } },
 });
-const cues: SubtitleCue[] = Array.from({ length: 170 }, (_, index) => ({
+const vocabularyFixture = localStorage.getItem('fixture_transcript_vocabulary') === 'true';
+const marks = new Map<string, VocabularyMark>();
+let profile = emptyVocabularyProfile();
+const cues: SubtitleCue[] = Array.from({ length: Number(localStorage.getItem('fixture_transcript_length') ?? 170) }, (_, index) => ({
   id: String(index), startTime: index * 5, endTime: index * 5 + 4.9,
-  text: `${index + 1}. We figure out the problem together, keeping the words inside the player even when a longer sentence needs another line.`,
+  text: `${index + 1}. We figure out the problem together, keeping the words inside the player even when a longer sentence needs another line.${vocabularyFixture ? ' fragile? subtle ephemeral.' : ''}`,
 }));
 class FixtureAdapter extends BaseAdapter {
   platform = 'youtube' as const;
@@ -34,8 +38,20 @@ class FixtureAdapter extends BaseAdapter {
 }
 async function dispatch(message: Message): Promise<unknown> {
   if (message.type === 'GET_PREFERENCES') return { preferences: prefs };
-  if (message.type === 'GET_VOCABULARY_MARKS') return { marks: [] };
-  if (message.type === 'GET_VOCABULARY_PROFILE') return { profile: {} };
+  if (message.type === 'GET_VOCABULARY_MARKS') return { marks: [...marks.values()] };
+  if (message.type === 'GET_VOCABULARY_PROFILE') return { profile };
+  if (message.type === 'SET_VOCABULARY_PROFILE') {
+    profile = message.payload.profile;
+    listeners.forEach(fn => fn({ [VOCABULARY_PROFILE_KEY]: { newValue: profile } }, 'local'));
+    return { profile };
+  }
+  if (message.type === 'TOGGLE_VOCABULARY') {
+    const key = message.payload.word;
+    const saved = !marks.get(key)?.marked;
+    marks.set(key, { key, status: 'learning', marked: saved });
+    listeners.forEach(fn => fn({ language_bee_vocabulary_revision: { newValue: Date.now() } }, 'local'));
+    return { key, saved };
+  }
   if (message.type === 'SET_PREFERENCES') { Object.assign(prefs, message.payload); listeners.forEach(fn => fn({ language_bee_preferences: { newValue: { ...prefs } } }, 'local')); return { preferences: prefs }; }
   if (message.type === 'LOOKUP_LOCAL_WORD' || message.type === 'LOOKUP_WORD') {
     const mode = $<HTMLSelectElement>('#lookup').value;
@@ -48,7 +64,7 @@ async function dispatch(message: Message): Promise<unknown> {
   return {};
 }
 Object.defineProperty(window, 'chrome', { configurable: true, value: {
-  runtime: { getURL: (path: string) => '/' + path, sendMessage(message: Message, callback: (result: unknown) => void) { dispatch(message).then(callback).catch(error => callback({ error: String(error) })); } },
+  runtime: { id: 'bee-fixture', getURL: (path: string) => '/' + path, sendMessage(message: Message, callback: (result: unknown) => void) { dispatch(message).then(callback).catch(error => callback({ error: String(error) })); } },
   storage: { local: { get: async () => ({ language_bee_transcript_hint_seen: true }), set: async () => {} }, onChanged: { addListener: (fn: (changes: object, area: string) => void) => listeners.add(fn), removeListener: (fn: (changes: object, area: string) => void) => listeners.delete(fn) } },
 } });
 const host = document.createElement('div'); host.id = 'language-bee-root';
